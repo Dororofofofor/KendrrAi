@@ -1,363 +1,484 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="KendrrAi">
-<meta name="theme-color" content="#000000">
-<title>KendrrAi</title>
-<style>
-  :root{
-    --bg:#000; --fg:#f5f5f7; --dim:#8e8e93; --soft:#1c1c1e; --soft2:#3a3a3c;
-    --a:#7d7bff; --b:#4cc9f0; --c:#f78fb3; --err:#ff7a70; --fs:21px;
-    color-scheme:dark;
-  }
-  html[data-size="s"]{--fs:18px}
-  html[data-size="l"]{--fs:25px}
-  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;background:var(--bg);color:var(--fg);min-height:100%;
-    font-family:ui-rounded,"SF Pro Rounded",-apple-system,"SF Pro Text",system-ui,sans-serif;
-    -webkit-text-size-adjust:100%}
-  body{min-height:100dvh;display:flex;flex-direction:column;max-width:600px;margin:0 auto;
-    padding:max(6px,env(safe-area-inset-top)) 8px 0}
-
-  /* шапка */
-  #top{display:flex;justify-content:space-between;align-items:center;height:36px;flex:none}
-  #brand{font-size:15px;font-weight:700;letter-spacing:-.01em;
-    background:linear-gradient(135deg,var(--a),var(--b),var(--c));-webkit-background-clip:text;background-clip:text;color:transparent}
-  #gear{width:34px;height:34px;border-radius:50%;border:0;background:var(--soft);color:var(--dim);font-size:16px;line-height:1}
-  #stage{flex:1;display:flex;flex-direction:column}
-
-  /* стартовый экран */
-  #empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding-bottom:12px}
-  #orb{position:relative;width:84px;height:84px;border:0;border-radius:50%;padding:0;background:none;cursor:pointer}
-  #orb::before{content:"";position:absolute;inset:0;border-radius:50%;
-    background:conic-gradient(from 0deg,var(--a),var(--b),var(--c),var(--a));filter:blur(10px);opacity:.75}
-  #orb::after{content:"";position:absolute;inset:5px;border-radius:50%;
-    background:radial-gradient(circle at 35% 30%,#ffffff55,transparent 45%),conic-gradient(from 90deg,var(--a),var(--b),var(--c),var(--a))}
-  #orb span{position:absolute;inset:0;z-index:2;display:grid;place-items:center;font-size:26px;color:#fff;text-shadow:0 1px 8px #0006}
-  #orb:focus-visible{outline:3px solid #fff;outline-offset:5px}
-  #empty p{margin:0;color:var(--dim);font-size:13px;text-align:center}
-
-  /* лента */
-  #log{display:none;flex-direction:column;gap:14px;padding:2px 0 12px}
-  #log.on{display:flex}
-  .q{font-size:12px;color:var(--dim);padding-left:8px;border-left:3px solid var(--a)}
-  .a{font-size:var(--fs);line-height:1.28;letter-spacing:-.01em;white-space:pre-wrap;word-wrap:break-word}
-  .a.err{color:var(--err);font-size:14px;line-height:1.3}
-  .a.wait{color:var(--dim);font-size:15px}
-  .dots i{display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:50%;background:var(--b)}
-  @media (prefers-reduced-motion:no-preference){
-    .dots i{animation:d 1.1s ease-in-out infinite}
-    .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
-    @keyframes d{50%{transform:translateY(-5px);opacity:.4}}
-  }
-
-  /* ввод */
-  #bar{position:sticky;bottom:0;padding:6px 0 max(8px,env(safe-area-inset-bottom));
-    background:linear-gradient(to top,#000 75%,#0000);display:flex;gap:6px;align-items:center}
-  #bar.hide{display:none}
-  #t{flex:1;min-width:0;resize:none;height:52px;padding:15px 14px;border-radius:26px;border:0;
-    background:var(--soft);color:var(--fg);font:inherit;font-size:17px}
-  #t::placeholder{color:var(--dim)}
-  #t:focus{outline:2px solid var(--a)}
-  .rb{flex:none;width:52px;height:52px;border:0;border-radius:50%;font-size:22px;color:#fff;cursor:pointer}
-  #go{background:linear-gradient(135deg,var(--a),var(--b))}
-  #mic{background:var(--soft)}
-  @media (max-width:339px){#mic{display:none}}
-  .rb:disabled{opacity:.45}
-  .rb:focus-visible{outline:2px solid #fff;outline-offset:2px}
-
-  /* кнопки после ответа: на часах друг под другом, крупные */
-  .after{display:flex;flex-direction:column;gap:8px;padding:2px 0 max(14px,env(safe-area-inset-bottom))}
-  .after button{height:50px;border:0;border-radius:25px;font:inherit;font-size:17px;font-weight:600;
-    color:var(--fg);background:var(--soft);cursor:pointer}
-  .after button.p{background:linear-gradient(135deg,var(--a),var(--b));color:#fff}
-  .after button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-
-  /* настройки */
-  #sheet{position:fixed;inset:0;z-index:10;background:#000;overflow-y:auto;display:none;
-    padding:max(8px,env(safe-area-inset-top)) 10px max(20px,env(safe-area-inset-bottom))}
-  #sheet.open{display:block}
-  #sheet h2{margin:0 0 10px;font-size:18px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
-  #close{width:34px;height:34px;border-radius:50%;border:0;background:var(--soft);color:var(--fg);font-size:15px}
-  .grp{margin-bottom:14px}
-  .grp > b{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
-  .seg{display:flex;background:var(--soft);border-radius:14px;padding:3px;gap:3px}
-  .seg button{flex:1;min-width:0;border:0;border-radius:11px;padding:12px 0;background:none;color:var(--dim);font:inherit;font-size:12px;font-weight:600;white-space:nowrap}
-  .seg button[aria-pressed="true"]{background:var(--soft2);color:var(--fg)}
-  .seg button:focus-visible,#close:focus-visible,#gear:focus-visible{outline:2px solid #fff}
-  .hint{font-size:11px;color:var(--dim);margin:5px 2px 0}
-  details{background:var(--soft);border-radius:14px;padding:10px 12px}
-  summary{font-size:13px;font-weight:600;cursor:pointer}
-  details label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
-  details input{width:100%;padding:10px 12px;border-radius:10px;border:0;background:#000;color:var(--fg);font:inherit;font-size:14px}
-  .acts{display:flex;gap:6px;margin-top:10px}
-  .acts button{flex:1;height:44px;border:0;border-radius:12px;font:inherit;font-weight:600;font-size:13px;background:var(--soft2);color:var(--fg)}
-  .acts button.p{background:linear-gradient(135deg,var(--a),var(--b));color:#fff}
-
-  /* телефон и компьютер: чуть просторнее */
-  @media (min-width:340px){
-    :root{--fs:22px}
-    html[data-size="s"]{--fs:19px}
-    html[data-size="l"]{--fs:27px}
-    body{padding-left:12px;padding-right:12px}
-    #brand{font-size:18px}
-    #orb{width:132px;height:132px}
-    #orb::before{filter:blur(14px)}
-    #empty{gap:14px;padding-bottom:30px}
-    #empty p{font-size:15px}
-    .q{font-size:14px}
-    .a.err{font-size:15px}
-    .after{flex-direction:row}
-    #sheet h2{font-size:22px}
-    @media (prefers-reduced-motion:no-preference){
-      #orb::before{animation:spin 10s linear infinite}
-      #orb::after{animation:spin 10s linear infinite reverse}
-      @keyframes spin{to{transform:rotate(360deg)}}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KendrrAi</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #141416;
+      --surface-2: #222226;
+      --text: #f5f5f7;
+      --muted: #8e8e93;
+      --accent: #7c5cff;
+      --accent-2: #4da3ff;
+      --danger: #ff6b6b;
+      --font-size: 16px;
     }
-  }
-</style>
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      font-size: var(--font-size);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid #1f1f23;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 1.05em;
+      background: linear-gradient(90deg, var(--accent-2), var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      background: var(--surface);
+      border: 1px solid #26262b;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .icon-btn:active {
+      opacity: 0.7;
+    }
+
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .msg {
+      line-height: 1.42;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+    }
+
+    .msg.user {
+      border-left: 3px solid var(--accent-2);
+      padding-left: 10px;
+      color: #d1d1d6;
+    }
+
+    .msg.ai {
+      color: var(--text);
+    }
+
+    .msg.error {
+      color: var(--danger);
+      font-size: 0.92em;
+    }
+
+    .typing {
+      color: var(--muted);
+      font-size: 0.9em;
+    }
+
+    footer {
+      padding: 8px 12px 12px;
+      background: var(--bg);
+      border-top: 1px solid #1f1f23;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    #prompt {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid #28282d;
+      color: var(--text);
+      border-radius: 22px;
+      padding: 10px 14px;
+      font-size: 16px;
+      outline: none;
+    }
+
+    #sendBtn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, var(--accent-2), var(--accent));
+      color: #fff;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    #sendBtn:disabled {
+      opacity: 0.4;
+    }
+
+    /* Модальное окно настроек */
+    #settingsModal {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      z-index: 50;
+      display: none;
+      flex-direction: column;
+      padding: 14px;
+      overflow-y: auto;
+    }
+
+    #settingsModal.open {
+      display: flex;
+    }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .modal-head h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .label {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 12px 0 6px;
+    }
+
+    .seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .seg.two {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .seg button {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 8px 4px;
+      border-radius: 9px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .seg button.active {
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .full-btn {
+      width: 100%;
+      margin-top: 14px;
+      padding: 11px;
+      border-radius: 12px;
+      border: 1px solid #2c2c32;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .save-btn {
+      background: linear-gradient(90deg, var(--accent-2), var(--accent));
+      border: none;
+      font-weight: 600;
+    }
+
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+  </style>
 </head>
 <body>
-<div id="top"><span id="brand">KendrrAi</span><button id="gear" aria-label="Настройки">⚙</button></div>
 
-<main id="stage">
-  <div id="empty">
-    <button id="orb" aria-label="Задать вопрос"><span>●</span></button>
-    <p>Нажми и говори</p>
-  </div>
-  <div id="log" aria-live="polite"></div>
-</main>
-
-<div id="bar">
-  <button class="rb" id="mic" hidden aria-label="Говорить">🎙</button>
-  <textarea id="t" rows="1" placeholder="Вопрос…" enterkeyhint="send" autocomplete="off" autocapitalize="sentences"></textarea>
-  <button class="rb" id="go" aria-label="Спросить">↑</button>
-</div>
-
-<section id="sheet" aria-label="Настройки">
-  <h2>Настройки <button id="close" aria-label="Закрыть">✕</button></h2>
-
-  <div class="grp"><b>Длина ответа</b>
-    <div class="seg" data-key="len">
-      <button data-v="short">Кратко</button><button data-v="mid">Средне</button><button data-v="long">Длинно</button>
+  <header>
+    <div class="brand">KendrrAi</div>
+    <div class="header-actions">
+      <button class="icon-btn" id="newChatBtn" title="Новый чат">+ Новый</button>
+      <button class="icon-btn" id="openSettingsBtn" title="Настройки">⚙️</button>
     </div>
-    <p class="hint">1–2 предложения / 3–5 / до 10–12</p>
-  </div>
+  </header>
 
-  <div class="grp"><b>Размер текста</b>
-    <div class="seg" data-key="size">
-      <button data-v="s">A−</button><button data-v="m">A</button><button data-v="l">A+</button>
+  <main id="chat"></main>
+
+  <footer>
+    <input id="prompt" type="text" placeholder="Спроси что-нибудь..." autocomplete="off" />
+    <button id="sendBtn">↑</button>
+  </footer>
+
+  <div id="settingsModal">
+    <div class="modal-head">
+      <h2>Настройки</h2>
+      <button class="icon-btn" id="closeSettingsBtn">✕</button>
+    </div>
+
+    <div class="label">Длина ответа</div>
+    <div class="seg" id="lenSeg">
+      <button data-val="short">Кратко</button>
+      <button data-val="medium" class="active">Средне</button>
+      <button data-val="long">Длинно</button>
+    </div>
+    <div class="hint">1–2 предложения / 3–5 / до 10–12</div>
+
+    <div class="label">Размер текста</div>
+    <div class="seg" id="fontSeg">
+      <button data-val="14">A−</button>
+      <button data-val="16" class="active">A</button>
+      <button data-val="19">A+</button>
+    </div>
+
+    <div class="label">Озвучка ответа</div>
+    <div class="seg two" id="ttsSeg">
+      <button data-val="off" class="active">Выкл</button>
+      <button data-val="on">Вкл</button>
+    </div>
+    <div class="hint">Работает на iPhone, на часах может не звучать.</div>
+
+    <button class="full-btn" id="clearChatBtn">Очистить ленту</button>
+    <button class="full-btn save-btn" id="saveSettingsBtn">Сохранить</button>
+    <div class="hint" style="text-align:center; margin-top:12px;">
+      Бесплатный шлюз подключён автоматически (API-ключ не требуется)
     </div>
   </div>
 
-  <div class="grp"><b>Озвучка ответа</b>
-    <div class="seg" data-key="speak">
-      <button data-v="off">Выкл</button><button data-v="on">Вкл</button>
-    </div>
-    <p class="hint">Работает на iPhone, на часах может не звучать.</p>
-  </div>
-
-  <div class="grp">
-    <div class="acts"><button id="clear">Очистить ленту</button></div>
-  </div>
-
-  <details>
-    <summary>ИИ-сервис</summary>
-    <div class="acts" id="pre">
-      <button data-p="or">OpenRouter</button><button data-p="groq">Groq</button><button data-p="gem">Gemini</button>
-    </div>
-    <label for="url">Адрес API</label>
-    <input id="url" inputmode="url" autocapitalize="none" autocorrect="off">
-    <label for="model">Модель</label>
-    <input id="model" autocapitalize="none" autocorrect="off">
-    <label for="key">Ключ (если нужен)</label>
-    <input id="key" type="password" autocapitalize="none" autocorrect="off">
-    <div class="acts"><button class="p" id="save">Сохранить</button><button id="reset">Сбросить</button></div>
-  </details>
-</section>
-
-<script>
-(function(){
-  var DEF = {url:"https://text.pollinations.ai/openai", model:"openai", key:"", len:"mid", size:"m", speak:"off"};
-  var LEN = {
-    short:"Отвечай максимально коротко: одно-два предложения.",
-    mid:"Отвечай кратко и по делу: 3–5 предложений.",
-    long:"Отвечай подробно: до 10–12 предложений, при необходимости короткими пунктами через тире."
-  };
-  var LEN_EN = {short:"Reply in 1-2 sentences.", mid:"Reply in 3-5 sentences.", long:"Reply in up to 10 sentences."};
-  var BASE = "Это диалог: учитывай прошлые реплики, а если пользователь что-то уточняет или поправляет (например, меняет число), пересчитай с новыми данными. Отвечай на языке вопроса, простым языком, без markdown-символов (звёздочек, решёток, обратных кавычек). Экран очень маленький.";
-  var $ = function(id){return document.getElementById(id)};
-  var log=$("log"), t=$("t"), go=$("go"), mic=$("mic"), empty=$("empty"), sheet=$("sheet");
-  var history=[], busy=false;
-
-  var cfg=(function(){
-    try{ var s=JSON.parse(localStorage.getItem("ask-cfg")||"null"); if(s) return Object.assign({},DEF,s); }catch(e){}
-    return Object.assign({},DEF);
-  })();
-  function persist(){ try{localStorage.setItem("ask-cfg",JSON.stringify(cfg));}catch(e){} }
-
-  function paint(){
-    document.documentElement.setAttribute("data-size",cfg.size||"m");
-    document.querySelectorAll(".seg").forEach(function(seg){
-      var k=seg.dataset.key;
-      seg.querySelectorAll("button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.v===cfg[k])); });
-    });
-    $("url").value=cfg.url; $("model").value=cfg.model; $("key").value=cfg.key||"";
-  }
-  document.querySelectorAll(".seg button").forEach(function(b){
-    b.onclick=function(){
-      cfg[b.parentNode.dataset.key]=b.dataset.v; persist(); paint();
-      if(cfg.speak==="off" && window.speechSynthesis) speechSynthesis.cancel();
-    };
-  });
-  $("save").onclick=function(){
-    cfg.url=$("url").value.trim()||DEF.url; cfg.model=$("model").value.trim()||DEF.model; cfg.key=$("key").value.trim();
-    persist(); paint(); sheet.classList.remove("open");
-  };
-  $("reset").onclick=function(){ cfg.url=DEF.url; cfg.model=DEF.model; cfg.key=""; persist(); paint(); };
-
-  function newChat(){
-    history=[]; log.innerHTML=""; log.classList.remove("on"); empty.style.display="";
-    $("bar").classList.remove("hide"); t.value="";
-    if(window.speechSynthesis) speechSynthesis.cancel();
-  }
-  $("clear").onclick=function(){ newChat(); sheet.classList.remove("open"); };
-
-  function showActions(){
-    var old=log.querySelector(".after"); if(old) old.remove();
-    var d=document.createElement("div"); d.className="after";
-    var c=document.createElement("button"); c.className="p"; c.textContent="Продолжить";
-    var n=document.createElement("button"); n.textContent="Новый чат";
-    c.onclick=function(){ d.remove(); $("bar").classList.remove("hide"); t.focus(); };
-    n.onclick=newChat;
-    d.appendChild(c); d.appendChild(n); log.appendChild(d);
-    d.scrollIntoView({block:"nearest"});
-  }
-
-  $("gear").onclick=function(){ sheet.classList.add("open"); sheet.scrollTop=0; };
-  $("close").onclick=function(){ sheet.classList.remove("open"); };
-  $("orb").onclick=function(){ t.focus(); };
-
-  var PRE={
-    or:{url:"https://openrouter.ai/api/v1/chat/completions",model:"meta-llama/llama-3.3-70b-instruct:free"},
-    groq:{url:"https://api.groq.com/openai/v1/chat/completions",model:"llama-3.3-70b-versatile"},
-    gem:{url:"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",model:"gemini-2.5-flash"}
-  };
-  document.querySelectorAll("#pre button").forEach(function(b){
-    b.onclick=function(){ var p=PRE[b.dataset.p]; $("url").value=p.url; $("model").value=p.model; $("key").focus(); };
-  });
-
-  /* настройка через ссылку: #p=or&k=КЛЮЧ или #u=АДРЕС */
-  try{
-    var hp=new URLSearchParams(location.hash.slice(1));
-    if(hp.get("u")||hp.get("p")||hp.get("k")||hp.get("m")){
-      if(hp.get("u")) cfg.url=hp.get("u");
-      var pr=PRE[hp.get("p")]; if(pr){ cfg.url=pr.url; cfg.model=pr.model; }
-      if(hp.get("m")) cfg.model=hp.get("m");
-      if(hp.get("k")) cfg.key=hp.get("k");
-      persist();
-      window.history.replaceState(null,"",location.pathname+location.search);
-    }
-  }catch(e){}
-  paint();
-
-  function add(cls,html,isHtml){
-    var d=document.createElement("div"); d.className=cls;
-    if(isHtml) d.innerHTML=html; else d.textContent=html;
-    log.appendChild(d); d.scrollIntoView({block:"nearest"}); return d;
-  }
-  function sleep(ms){ return new Promise(function(r){ setTimeout(r,ms); }); }
-  function httpErr(r){ var e=new Error("HTTP "+r.status); e.status=r.status; return e; }
-  function system(){ return LEN[cfg.len]+" "+BASE; }
-
-  function viaChat(q){
-    var msgs=[{role:"system",content:system()}].concat(history.slice(-10),[{role:"user",content:q}]);
-    var h={"Content-Type":"application/json"};
-    if(cfg.key) h["Authorization"]="Bearer "+cfg.key;
-    return fetch(cfg.url,{method:"POST",headers:h,body:JSON.stringify({model:cfg.model,messages:msgs})})
-      .then(function(r){ if(!r.ok) throw httpErr(r); return r.json(); })
-      .then(function(j){
-        var c=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content;
-        if(!c) throw new Error("пустой ответ"); return c;
-      });
-  }
-  /* запасной путь: короткий адрес (системная подсказка по-английски), иначе сервер отвечает 404 */
-  function viaGet(q){
-    var sys="Plain text, no markdown. Same language as the question. "+(LEN_EN[cfg.len]||LEN_EN.mid);
-    var ctx=history.slice(-2).map(function(m){return (m.role==="user"?"Q: ":"A: ")+m.content.slice(0,200);}).join(" ");
-    var prompt=(ctx?ctx+" Q: ":"")+q;
-    return fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt)+"?system="+encodeURIComponent(sys))
-      .then(function(r){ if(!r.ok) throw httpErr(r); return r.text(); });
-  }
-
-  function ask(){
-    var q=t.value.trim(); if(!q||busy) return;
-    if(!cfg.url){
-      empty.style.display="none"; log.classList.add("on");
-      add("a err","ИИ не подключён. Открой ⚙ и вставь адрес сервиса.");
-      return;
-    }
-    busy=true; go.disabled=true; t.value=""; t.blur();
-    empty.style.display="none"; log.classList.add("on");
-    $("bar").classList.add("hide");
-    var oldAfter=log.querySelector(".after"); if(oldAfter) oldAfter.remove();
-    add("q",q);
-    var out=add("a wait",'<span class="dots"><i></i><i></i><i></i></span>',true);
-    var dflt=(cfg.url===DEF.url && !cfg.key);
-
-    function attempt(n){
-      return viaChat(q).catch(function(e){
-        var busySrv=(e&&(e.status===429||e.status===502||e.status===503));
-        if(busySrv && n<3){
-          out.textContent="Сервис занят, жду…";
-          return sleep(7000).then(function(){ return attempt(n+1); });
-        }
-        if(dflt) return viaGet(q);
-        throw e;
-      });
-    }
-
-    attempt(1)
-    .then(function(ans){
-      ans=ans.trim(); out.className="a"; out.textContent=ans;
-      history.push({role:"user",content:q},{role:"assistant",content:ans});
-      showActions();
-      if(cfg.speak==="on" && window.speechSynthesis){
-        speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(ans));
+  <script>
+    // Встроенные бесплатные эндпоинты без регистрации и без API-ключа
+    const PROVIDERS = [
+      {
+        name: "LLM7",
+        url: "https://api.llm7.io/v1/chat/completions",
+        model: "gpt-4o-mini",
+        key: "unused"
+      },
+      {
+        name: "Kilo",
+        url: "https://api.kilo.ai/api/gateway/chat/completions",
+        model: "kilo-auto/free",
+        key: ""
       }
-    })
-    .catch(function(e){
-      out.className="a err";
-      var m=(e&&e.message)||"";
-      var hint = (e&&(e.status===429||e.status===404||e.status===502||e.status===503))
-        ? "Сервис занят или ограничивает запросы. Подожди 15 секунд и нажми ↑."
-        : (/fetch|network|load failed/i.test(m) ? "Нет связи с сервисом. Проверь интернет." : "Ошибка: "+m+".");
-      out.textContent=hint+" Вопрос остался в строке.";
-      t.value=q; $("bar").classList.remove("hide");
-    })
-    .then(function(){ busy=false; go.disabled=false; out.scrollIntoView({block:"nearest"}); });
-  }
+    ];
 
-  go.onclick=ask;
-  t.addEventListener("keydown",function(e){ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); ask(); }});
-  t.addEventListener("input",function(){ if(/\n$/.test(t.value)){ t.value=t.value.trim(); ask(); }});
-
-  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(SR){
-    mic.hidden=false;
-    var rec=new SR(), on=false;
-    rec.lang=navigator.language||"ru-RU"; rec.interimResults=false;
-    rec.onresult=function(e){ t.value=e.results[0][0].transcript; ask(); };
-    rec.onend=rec.onerror=function(){ on=false; mic.style.background=""; };
-    mic.onclick=function(){
-      if(on){ rec.stop(); return; }
-      try{ rec.start(); on=true; mic.style.background="#7d7bff"; }catch(e){}
+    const STORAGE_KEY = "kendrr_ai_v3";
+    let state = {
+      length: "medium",
+      fontSize: "16",
+      tts: "off",
+      messages: []
     };
-  }
-})();
-</script>
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (saved) state = { ...state, ...saved };
+    } catch (e) {}
+
+    const chatEl = document.getElementById("chat");
+    const promptEl = document.getElementById("prompt");
+    const sendBtn = document.getElementById("sendBtn");
+    const modalEl = document.getElementById("settingsModal");
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function applyUI() {
+      document.documentElement.style.setProperty("--font-size", state.fontSize + "px");
+      document.querySelectorAll("#lenSeg button").forEach(b => b.classList.toggle("active", b.dataset.val === state.length));
+      document.querySelectorAll("#fontSeg button").forEach(b => b.classList.toggle("active", b.dataset.val === state.fontSize));
+      document.querySelectorAll("#ttsSeg button").forEach(b => b.classList.toggle("active", b.dataset.val === state.tts));
+    }
+
+    function renderChat() {
+      chatEl.innerHTML = "";
+      if (state.messages.length === 0) {
+        const welcome = document.createElement("div");
+        welcome.className = "msg ai";
+        welcome.style.color = "#8e8e93";
+        welcome.textContent = "Готов к работе. Пиши вопрос — я запомню контекст диалога.";
+        chatEl.appendChild(welcome);
+        return;
+      }
+      state.messages.forEach(m => {
+        const div = document.createElement("div");
+        div.className = "msg " + (m.role === "user" ? "user" : "ai");
+        div.textContent = m.content;
+        chatEl.appendChild(div);
+      });
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function speak(text) {
+      if (state.tts !== "on" || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "ru-RU";
+      window.speechSynthesis.speak(u);
+    }
+
+    function getSystemPrompt() {
+      const rules = {
+        short: "Отвечай на русском языке максимально кратко: 1–2 предложения, без воды.",
+        medium: "Отвечай на русском языке понятно и по делу: 3–5 предложений.",
+        long: "Отвечай на русском языке подробно, но структурированно: до 10–12 предложений."
+      };
+      return "Ты удобный ИИ-ассистент KendrrAi на экране часов. " + (rules[state.length] || rules.medium);
+    }
+
+    async function queryAI(history) {
+      const payloadMessages = [
+        { role: "system", content: getSystemPrompt() },
+        ...history.slice(-12)
+      ];
+
+      let lastError = "Сервис временно недоступен";
+
+      for (const provider of PROVIDERS) {
+        try {
+          const headers = { "Content-Type": "application/json" };
+          if (provider.key) headers["Authorization"] = `Bearer ${provider.key}`;
+
+          const res = await fetch(provider.url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              model: provider.model,
+              messages: payloadMessages,
+              temperature: 0.7
+            })
+          });
+
+          if (!res.ok) {
+            lastError = `Ошибка ${res.status} (${provider.name})`;
+            continue;
+          }
+
+          const data = await res.json();
+          const reply = data?.choices?.[0]?.message?.content?.trim();
+          if (reply) return reply;
+        } catch (err) {
+          lastError = "Нет связи с сервером";
+        }
+      }
+      throw new Error(lastError);
+    }
+
+    async function handleSend() {
+      const text = promptEl.value.trim();
+      if (!text || sendBtn.disabled) return;
+
+      promptEl.value = "";
+      state.messages.push({ role: "user", content: text });
+      saveState();
+      renderChat();
+
+      const typingEl = document.createElement("div");
+      typingEl.className = "typing";
+      typingEl.textContent = "Думаю...";
+      chatEl.appendChild(typingEl);
+      chatEl.scrollTop = chatEl.scrollHeight;
+
+      sendBtn.disabled = true;
+
+      try {
+        const answer = await queryAI(state.messages);
+        typingEl.remove();
+        state.messages.push({ role: "assistant", content: answer });
+        saveState();
+        renderChat();
+        speak(answer);
+      } catch (e) {
+        typingEl.remove();
+        const errEl = document.createElement("div");
+        errEl.className = "msg error";
+        errEl.textContent = `${e.message}. Подожди 10 секунд и нажми ↑ снова (вопрос сохранён).`;
+        chatEl.appendChild(errEl);
+        state.messages.pop();
+        saveState();
+        promptEl.value = text;
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+
+    sendBtn.addEventListener("click", handleSend);
+    promptEl.addEventListener("keydown", e => {
+      if (e.key === "Enter") handleSend();
+    });
+
+    document.getElementById("newChatBtn").addEventListener("click", () => {
+      state.messages = [];
+      saveState();
+      renderChat();
+    });
+
+    document.getElementById("openSettingsBtn").addEventListener("click", () => modalEl.classList.add("open"));
+    document.getElementById("closeSettingsBtn").addEventListener("click", () => modalEl.classList.remove("open"));
+    document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+      saveState();
+      applyUI();
+      modalEl.classList.remove("open");
+    });
+
+    document.getElementById("clearChatBtn").addEventListener("click", () => {
+      state.messages = [];
+      saveState();
+      renderChat();
+      modalEl.classList.remove("open");
+    });
+
+    document.querySelectorAll("#lenSeg button").forEach(btn => {
+      btn.addEventListener("click", () => { state.length = btn.dataset.val; applyUI(); });
+    });
+    document.querySelectorAll("#fontSeg button").forEach(btn => {
+      btn.addEventListener("click", () => { state.fontSize = btn.dataset.val; applyUI(); });
+    });
+    document.querySelectorAll("#ttsSeg button").forEach(btn => {
+      btn.addEventListener("click", () => { state.tts = btn.dataset.val; applyUI(); });
+    });
+
+    applyUI();
+    renderChat();
+  </script>
 </body>
 </html>
