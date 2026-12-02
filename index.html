@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>KendrrAi</title>
+  <script src="https://js.puter.com/v2/"></script>
   <style>
     :root {
       --bg: #000000;
@@ -143,7 +144,6 @@
       opacity: 0.4;
     }
 
-    /* Модальное окно настроек */
     #settingsModal {
       position: fixed;
       inset: 0;
@@ -279,28 +279,12 @@
     <button class="full-btn" id="clearChatBtn">Очистить ленту</button>
     <button class="full-btn save-btn" id="saveSettingsBtn">Сохранить</button>
     <div class="hint" style="text-align:center; margin-top:12px;">
-      Бесплатный шлюз подключён автоматически (API-ключ не требуется)
+      Автоподключение: Pollinations / Puter.js (без ввода API-ключа)
     </div>
   </div>
 
   <script>
-    // Встроенные бесплатные эндпоинты без регистрации и без API-ключа
-    const PROVIDERS = [
-      {
-        name: "LLM7",
-        url: "https://api.llm7.io/v1/chat/completions",
-        model: "gpt-4o-mini",
-        key: "unused"
-      },
-      {
-        name: "Kilo",
-        url: "https://api.kilo.ai/api/gateway/chat/completions",
-        model: "kilo-auto/free",
-        key: ""
-      }
-    ];
-
-    const STORAGE_KEY = "kendrr_ai_v3";
+    const STORAGE_KEY = "kendrr_ai_v4";
     let state = {
       length: "medium",
       fontSize: "16",
@@ -365,42 +349,71 @@
       return "Ты удобный ИИ-ассистент KendrrAi на экране часов. " + (rules[state.length] || rules.medium);
     }
 
-    async function queryAI(history) {
-      const payloadMessages = [
+    // 1. Основной анонимный эндпоинт Pollinations (без CORS-блокировок и без ключа)
+    async function askPollinations(history) {
+      const recent = history.slice(-10);
+      const messages = [
         { role: "system", content: getSystemPrompt() },
-        ...history.slice(-12)
+        ...recent
       ];
 
-      let lastError = "Сервис временно недоступен";
-
-      for (const provider of PROVIDERS) {
-        try {
-          const headers = { "Content-Type": "application/json" };
-          if (provider.key) headers["Authorization"] = `Bearer ${provider.key}`;
-
-          const res = await fetch(provider.url, {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              model: provider.model,
-              messages: payloadMessages,
-              temperature: 0.7
-            })
-          });
-
-          if (!res.ok) {
-            lastError = `Ошибка ${res.status} (${provider.name})`;
-            continue;
+      // Сначала пробуем POST на text.pollinations.ai
+      try {
+        const res = await fetch("https://text.pollinations.ai/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages,
+            model: "openai",
+            private: true
+          })
+        });
+        if (res.ok) {
+          const text = (await res.text()).trim();
+          if (text && !text.startsWith("<!DOCTYPE") && !text.includes("Unauthorized")) {
+            return text;
           }
+        }
+      } catch (e) {}
 
-          const data = await res.json();
-          const reply = data?.choices?.[0]?.message?.content?.trim();
-          if (reply) return reply;
-        } catch (err) {
-          lastError = "Нет связи с сервером";
+      // Запасной GET-запрос на text.pollinations.ai (работает даже при строгих фильтрах браузера)
+      const dialogText = recent
+        .map(m => (m.role === "user" ? "Пользователь: " : "Ассистент: ") + m.content)
+        .join("\n");
+      const fullPrompt = `${getSystemPrompt()}\n\nДиалог:\n${dialogText}\nАссистент:`;
+      const getUrl = `https://text.pollinations.ai/${encodeURIComponent(fullPrompt)}?model=openai`;
+      const resGet = await fetch(getUrl);
+      if (resGet.ok) {
+        const text = (await resGet.text()).trim();
+        if (text && !text.startsWith("<!DOCTYPE") && !text.includes("Unauthorized")) {
+          return text;
         }
       }
-      throw new Error(lastError);
+      throw new Error("Pollinations недоступен");
+    }
+
+    // 2. Резервный безключевой шлюз Puter.js (работает прямо из браузера без API-ключа)
+    async function askPuter(history) {
+      if (typeof puter === "undefined" || !puter.ai) {
+        throw new Error("Puter не загружен");
+      }
+      const recent = history.slice(-10);
+      const messages = [
+        { role: "system", content: getSystemPrompt() },
+        ...recent
+      ];
+      const resp = await puter.ai.chat(messages, { model: "gpt-4o-mini" });
+      const text = typeof resp === "string" ? resp : resp?.message?.content;
+      if (text && text.trim()) return text.trim();
+      throw new Error("Пустой ответ от Puter");
+    }
+
+    async function queryAI(history) {
+      try {
+        return await askPollinations(history);
+      } catch (e1) {
+        return await askPuter(history);
+      }
     }
 
     async function handleSend() {
@@ -431,7 +444,7 @@
         typingEl.remove();
         const errEl = document.createElement("div");
         errEl.className = "msg error";
-        errEl.textContent = `${e.message}. Подожди 10 секунд и нажми ↑ снова (вопрос сохранён).`;
+        errEl.textContent = "Не удалось получить ответ (проверь интернет или нажми ↑ ещё раз).";
         chatEl.appendChild(errEl);
         state.messages.pop();
         saveState();
