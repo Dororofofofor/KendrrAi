@@ -108,16 +108,55 @@
         medium:"Отвечай на русском языке понятно и по делу: 3–5 предложений.",
         long:"Отвечай на русском языке подробно, но структурированно: до 10–12 предложений."
       };
-      return "Ты полезный ИИ-ассистент KendrrAi на экране часов. "+(rules[state.length]||rules.medium);
+      return "Ты полезный ИИ-ассистент KendrrAi на экране часов. Отвечай обычным понятным текстом на русском. Не выводи JSON, объекты, массивы, технические данные, обратные слеши и экранированные символы. Не оборачивай ответ в кавычки или фигурные скобки. Используй обычные абзацы и простые списки только когда это действительно нужно. "+(rules[state.length]||rules.medium);
     }
+    function cleanAnswer(value) {
+      if (value == null) return "";
+      if (typeof value !== "string") value = String(value);
+      let text = value.trim();
+
+      // Sometimes an API returns JSON encoded inside the message text.
+      for (let i = 0; i < 2; i++) {
+        const looksJson = (text.startsWith("{") && text.endsWith("}")) ||
+                          (text.startsWith("[") && text.endsWith("]")) ||
+                          (text.startsWith('"') && text.endsWith('"'));
+        if (!looksJson) break;
+        try {
+          const parsed = JSON.parse(text);
+          if (typeof parsed === "string") { text = parsed.trim(); continue; }
+          if (parsed && typeof parsed === "object") {
+            const candidate = parsed.answer ?? parsed.response ?? parsed.text ??
+              parsed.content ?? parsed.message?.content ?? parsed.choices?.[0]?.message?.content;
+            if (typeof candidate === "string") { text = candidate.trim(); continue; }
+          }
+        } catch (_) {}
+        break;
+      }
+
+      // Remove markdown code fences and unescape visible JSON control sequences.
+      text = text.replace(/^```(?:json|text|markdown)?\s*/i, "").replace(/\s*```$/, "").trim();
+      if (/\\[nrt"]/.test(text)) {
+        text = text.replace(/\\n/g, "\n").replace(/\\r/g, "").replace(/\\t/g, "  ").replace(/\\"/g, '"');
+      }
+      // If the whole answer is still a JSON wrapper, show its readable text field only.
+      const wrapper = text.match(/^\s*\{[\s\S]*?"(?:answer|response|text|content)"\s*:\s*"([\s\S]*?)"\s*\}?\s*$/i);
+      if (wrapper) {
+        try { text = JSON.parse('"' + wrapper[1] + '"'); } catch (_) { text = wrapper[1]; }
+      }
+      return text.trim();
+    }
+
     function extractAnswer(data) {
-      if (typeof data === "string") return data.trim();
+      if (typeof data === "string") return cleanAnswer(data);
       const content = data?.choices?.[0]?.message?.content
+        ?? data?.choices?.[0]?.text
         ?? data?.message?.content
+        ?? data?.answer
+        ?? data?.response
         ?? data?.content
         ?? data?.text;
-      if (typeof content === "string") return content.trim();
-      if (Array.isArray(content)) return content.map(x => x?.text || "").join("").trim();
+      if (typeof content === "string") return cleanAnswer(content);
+      if (Array.isArray(content)) return cleanAnswer(content.map(x => x?.text || "").join(""));
       return "";
     }
 
@@ -155,7 +194,7 @@
       try { data = JSON.parse(raw); } catch (_) {}
       const answer = extractAnswer(data);
       if (answer) return answer;
-      if (typeof data === "string" && data.trim()) return data.trim();
+      if (typeof data === "string" && data.trim()) return cleanAnswer(data);
       throw new Error("ИИ вернул пустой ответ. Попробуй ещё раз.");
     }
     function friendlyError(error) {
