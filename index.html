@@ -59,14 +59,6 @@
   </div>
 
   <script>
-    window.MathJax = {
-      tex: { inlineMath: [['$','$'], ['\\(','\\)']], displayMath: [['$$','$$'], ['\\[','\\]']], processEscapes: true },
-      options: { skipHtmlTags: ['script','noscript','style','textarea','pre','code'] },
-      startup: { typeset: false }
-    };
-  </script>
-  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
-  <script>
     const STORAGE_KEY = "kendrr_ai_v3";
     let state = {length:"medium",fontSize:"16",tts:"off",messages:[]};
     try {
@@ -108,14 +100,26 @@
         chatEl.appendChild(div);
       });
       chatEl.scrollTop=chatEl.scrollHeight;
-      if (window.MathJax && MathJax.typesetPromise) {
-        MathJax.typesetPromise([chatEl]).then(() => { chatEl.scrollTop=chatEl.scrollHeight; }).catch(() => {});
-      }
+    }
+
+    function normalizeMathText(value) {
+      let text = String(value ?? "");
+      const replacements = [
+        [/\\times\b/g, "×"], [/\\cdot\b/g, "·"], [/\\div\b/g, "÷"],
+        [/\\pm\b/g, "±"], [/\\neq\b/g, "≠"], [/\\approx\b/g, "≈"],
+        [/\\leq\b/g, "≤"], [/\\geq\b/g, "≥"], [/\\pi\b/g, "π"],
+        [/\\rightarrow\b/g, "→"], [/\\infty\b/g, "∞"],
+        [/\\sqrt\s*\{([^{}]+)\}/g, "√($1)"],
+        [/\\left\b/g, ""], [/\\right\b/g, ""]
+      ];
+      for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement);
+      text = text.replace(/\\\[|\\\]|\\\(|\\\)|\$\$?|\$/g, "");
+      return text;
     }
 
     function formatAssistantMessage(value) {
-      // Escape HTML first, then support safe basic Markdown formatting.
-      let text = String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      let text = normalizeMathText(value)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
       text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
       return text.replace(/\n/g, "<br>");
@@ -133,7 +137,7 @@
         medium:"Отвечай на русском языке понятно и по делу: 3–5 предложений.",
         long:"Отвечай на русском языке подробно, но структурированно: до 10–12 предложений."
       };
-      return "Ты полезный ИИ-ассистент KendrrAi на экране часов. Отвечай обычным понятным текстом на русском. Не выводи JSON, объекты, массивы и технические данные. Не оборачивай весь ответ в кавычки или фигурные скобки. Используй обычные абзацы и простые списки. Если есть математические формулы, обязательно оборачивай короткие формулы в \( ... \), а отдельные формулы — в \[ ... \], сохраняя LaTeX-команды без изменений. "+(rules[state.length]||rules.medium);
+      return "Ты полезный ИИ-ассистент KendrrAi. Отвечай на русском понятно, без технического мусора и без пустого вступления. ВНИМАТЕЛЬНО ОПРЕДЕЛЯЙ ТИП ЗАДАНИЯ И ВЫБИРАЙ ОФОРМЛЕНИЕ ПО СИТУАЦИИ — НЕ НАДО ПРИМЕНЯТЬ ОДИН ШАБЛОН КО ВСЕМ ВОПРОСАМ. Если это задача по физике с вычислениями и величинами, сразу оформи: 'Дано:' (величины с единицами), 'Найти:', 'Решение:' (сначала нужная формула, затем преобразование и подстановка чисел с единицами), 'Ответ:'. Если в условии нет числовых данных или задача теоретическая, не выдумывай 'Дано' и решай/объясняй обычным текстом. Для задач по математике сразу начинай с нужной формулы, уравнения или первого действия, затем показывай решение по шагам и итоговый ответ; не добавляй 'Дано', если оно не требуется. Для геометрии используй 'Дано', 'Доказать' и 'Доказательство' только когда требуется доказательство; если нужно вычисление — запиши известные данные, формулу и решение. Для химии записывай уравнение реакции, коэффициенты и расчёты, если они нужны. Для задач по другим предметам выбирай подходящий формат: например, в русском языке — правило и разбор, в биологии/географии/истории — краткий ответ по сути. Не вставляй физическое 'Дано' в обычные вопросы, сочинения, переводы и теоретические объяснения. Если задача требует формул или расчётов, начинай сразу с оформления решения, без фраз 'Конечно', 'Давайте разберёмся' или длинного вступления. Используй обычные Unicode-символы: ×, ·, ÷, +, −, =, ², ³, ⁴; дроби пиши через /. Не используй LaTeX, обратные слеши, JSON и кодовые блоки. Всегда проверяй единицы измерения и вычисления. Для нематематических вопросов отвечай обычным текстом. "+(rules[state.length]||rules.medium);
     }
     function cleanAnswer(value) {
       if (value == null) return "";
@@ -204,7 +208,7 @@
         body: JSON.stringify({
           model: "openai-fast",
           messages,
-          temperature: 0.7
+          temperature: 0.2
         })
       });
 
