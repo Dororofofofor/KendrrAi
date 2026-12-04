@@ -59,6 +59,14 @@
   </div>
 
   <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$','$'], ['\\(','\\)']], displayMath: [['$$','$$'], ['\\[','\\]']], processEscapes: true },
+      options: { skipHtmlTags: ['script','noscript','style','textarea','pre','code'] },
+      startup: { typeset: false }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+  <script>
     const STORAGE_KEY = "kendrr_ai_v3";
     let state = {length:"medium",fontSize:"16",tts:"off",messages:[]};
     try {
@@ -92,10 +100,27 @@
       state.messages.forEach(m=>{
         const div=document.createElement("div");
         div.className="msg "+(m.role==="user"?"user":"ai");
-        div.textContent=m.content;chatEl.appendChild(div);
+        if (m.role === "user") {
+          div.textContent = m.content;
+        } else {
+          div.innerHTML = formatAssistantMessage(m.content);
+        }
+        chatEl.appendChild(div);
       });
       chatEl.scrollTop=chatEl.scrollHeight;
+      if (window.MathJax && MathJax.typesetPromise) {
+        MathJax.typesetPromise([chatEl]).then(() => { chatEl.scrollTop=chatEl.scrollHeight; }).catch(() => {});
+      }
     }
+
+    function formatAssistantMessage(value) {
+      // Escape HTML first, then support safe basic Markdown formatting.
+      let text = String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
+      return text.replace(/\n/g, "<br>");
+    }
+
     function speak(text) {
       if(state.tts!=="on"||!("speechSynthesis" in window))return;
       window.speechSynthesis.cancel();
@@ -108,7 +133,7 @@
         medium:"Отвечай на русском языке понятно и по делу: 3–5 предложений.",
         long:"Отвечай на русском языке подробно, но структурированно: до 10–12 предложений."
       };
-      return "Ты полезный ИИ-ассистент KendrrAi на экране часов. Отвечай обычным понятным текстом на русском. Не выводи JSON, объекты, массивы, технические данные, обратные слеши и экранированные символы. Не оборачивай ответ в кавычки или фигурные скобки. Используй обычные абзацы и простые списки только когда это действительно нужно. "+(rules[state.length]||rules.medium);
+      return "Ты полезный ИИ-ассистент KendrrAi на экране часов. Отвечай обычным понятным текстом на русском. Не выводи JSON, объекты, массивы и технические данные. Не оборачивай весь ответ в кавычки или фигурные скобки. Используй обычные абзацы и простые списки. Если есть математические формулы, обязательно оборачивай короткие формулы в \( ... \), а отдельные формулы — в \[ ... \], сохраняя LaTeX-команды без изменений. "+(rules[state.length]||rules.medium);
     }
     function cleanAnswer(value) {
       if (value == null) return "";
@@ -135,8 +160,13 @@
 
       // Remove markdown code fences and unescape visible JSON control sequences.
       text = text.replace(/^```(?:json|text|markdown)?\s*/i, "").replace(/\s*```$/, "").trim();
-      if (/\\[nrt"]/.test(text)) {
-        text = text.replace(/\\n/g, "\n").replace(/\\r/g, "").replace(/\\t/g, "  ").replace(/\\"/g, '"');
+      // Only decode JSON escapes when the entire message is a valid JSON string.
+      // Do not replace \t globally: it would corrupt LaTeX commands such as \times.
+      if (text.startsWith('"') && text.endsWith('"')) {
+        try {
+          const decoded = JSON.parse(text);
+          if (typeof decoded === "string") text = decoded;
+        } catch (_) {}
       }
       // If the whole answer is still a JSON wrapper, show its readable text field only.
       const wrapper = text.match(/^\s*\{[\s\S]*?"(?:answer|response|text|content)"\s*:\s*"([\s\S]*?)"\s*\}?\s*$/i);
