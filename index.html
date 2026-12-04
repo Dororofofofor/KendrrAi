@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <title>KendrrAi</title>
-  <script src="https://js.puter.com/v2/"></script>
   <style>
     :root{--bg:#000;--surface:#141416;--surface2:#222226;--text:#f5f5f7;--muted:#8e8e93;--accent:#7c5cff;--accent2:#4da3ff;--danger:#ff6b6b;--font-size:16px}
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -56,11 +55,11 @@
     <div class="hint">Озвучка зависит от поддержки браузера и устройства.</div>
     <button class="full-btn" id="clearChatBtn">Очистить ленту</button>
     <button class="full-btn save-btn" id="saveSettingsBtn">Сохранить</button>
-    <div class="hint" style="text-align:center;margin-top:12px">ИИ работает через Puter.js. Регистрация вручную не требуется: используется временная сессия, если она доступна.</div>
+    <div class="hint" style="text-align:center;margin-top:12px">ИИ подключается напрямую через публичный API. Регистрация и переход на сторонние сайты не нужны. Бесплатный доступ может иметь ограничения.</div>
   </div>
 
   <script>
-    const STORAGE_KEY = "kendrr_ai_puter_v2";
+    const STORAGE_KEY = "kendrr_ai_v3";
     let state = {length:"medium",fontSize:"16",tts:"off",messages:[]};
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -72,7 +71,6 @@
     const promptEl = document.getElementById("prompt");
     const sendBtn = document.getElementById("sendBtn");
     const modalEl = document.getElementById("settingsModal");
-    let temporarySessionReady = false;
 
     function saveState() {
       try { localStorage.setItem(STORAGE_KEY,JSON.stringify(state)); } catch(e) {}
@@ -112,41 +110,69 @@
       };
       return "Ты полезный ИИ-ассистент KendrrAi на экране часов. "+(rules[state.length]||rules.medium);
     }
-    async function prepareAnonymousSession() {
-      if(temporarySessionReady)return;
-      if(typeof puter==="undefined"||!puter.ai)throw new Error("Не удалось загрузить Puter.js. Проверь интернет и обнови страницу.");
-      // Puter creates a temporary user session where anonymous access is supported.
-      // No email, password or manual account registration is requested by this app.
-      if(puter.auth && typeof puter.auth.isSignedIn==="function" && !puter.auth.isSignedIn()) {
-        if(typeof puter.auth.signIn==="function") {
-          await puter.auth.signIn({attempt_temp_user_creation:true});
-        }
-      }
-      temporarySessionReady=true;
-    }
-    function extractAnswer(resp) {
-      if(typeof resp==="string")return resp.trim();
-      const content=resp?.message?.content ?? resp?.content ?? resp?.text;
-      if(typeof content==="string")return content.trim();
-      if(Array.isArray(content))return content.map(x=>x?.text||"").join("").trim();
+    function extractAnswer(data) {
+      if (typeof data === "string") return data.trim();
+      const content = data?.choices?.[0]?.message?.content
+        ?? data?.message?.content
+        ?? data?.content
+        ?? data?.text;
+      if (typeof content === "string") return content.trim();
+      if (Array.isArray(content)) return content.map(x => x?.text || "").join("").trim();
       return "";
     }
+
     async function queryAI(history) {
-      await prepareAnonymousSession();
-      const recent=history.slice(-12);
-      const messages=[{role:"system",content:getSystemPrompt()},...recent];
-      const resp=await puter.ai.chat(messages,{model:"gpt-4o-mini"});
-      const answer=extractAnswer(resp);
-      if(answer)return answer;
+      const recent = history.slice(-12);
+      const messages = [
+        { role: "system", content: getSystemPrompt() },
+        ...recent
+      ];
+
+      // Legacy public Pollinations text endpoint: no внешний сервис SDK, account, or login redirect.
+      const response = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "openai-fast",
+          messages,
+          temperature: 0.7
+        })
+      });
+
+      const raw = await response.text();
+      if (!response.ok) {
+        let detail = raw;
+        try {
+          const parsed = JSON.parse(raw);
+          detail = parsed.error?.message || parsed.message || raw;
+        } catch (_) {}
+        const error = new Error(detail || `HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
+
+      let data = raw;
+      try { data = JSON.parse(raw); } catch (_) {}
+      const answer = extractAnswer(data);
+      if (answer) return answer;
+      if (typeof data === "string" && data.trim()) return data.trim();
       throw new Error("ИИ вернул пустой ответ. Попробуй ещё раз.");
     }
     function friendlyError(error) {
-      const raw=String(error?.message||error||"");
-      if(/popup_blocked/i.test(raw))return "Браузер заблокировал окно временной сессии. Разреши всплывающие окна и попробуй снова.";
-      if(/phone_verification_required|card_verification_required/i.test(raw))return "Puter запросил дополнительную проверку. Без неё этот AI-сервис не сможет продолжить работу.";
-      if(/auth|sign.?in|login|permission/i.test(raw))return "Провайдер ИИ потребовал авторизацию. Полностью обойти это ограничение со стороны сайта нельзя.";
-      if(/network|fetch|load|connection/i.test(raw))return "Нет соединения с AI-сервисом. Проверь интернет и попробуй ещё раз.";
-      return "Ошибка AI-сервиса: "+raw.slice(0,180);
+      const raw = String(error?.message || error || "");
+      if (error?.status === 401 || error?.status === 403) {
+        return "Бесплатный API сейчас требует доступ или временно ограничил анонимные запросы. Это ограничение сервиса, а не ошибка часов.";
+      }
+      if (error?.status === 402 || error?.status === 429) {
+        return "Бесплатный лимит ИИ временно исчерпан. Подожди и попробуй позже.";
+      }
+      if (/failed to fetch|network|fetch|connection/i.test(raw)) {
+        return "Не удалось связаться с ИИ. Проверь интернет или попробуй позже.";
+      }
+      if (/cors/i.test(raw)) {
+        return "Браузер заблокировал запрос к API. Попробуй открыть сайт через GitHub Pages и повторить.";
+      }
+      return "Ошибка ИИ: " + raw.slice(0, 180);
     }
     async function handleSend() {
       const text=promptEl.value.trim();
