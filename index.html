@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>KendrrAi</title>
 <style>
 :root{
@@ -55,7 +56,7 @@ textarea{flex:1;resize:none;max-height:140px;background:var(--panel);color:var(-
 <body>
 <div id="app">
   <header>
-    <div class="logo">KendrrAi</div>
+    <div class="logo">KendrrAi <small style="font-size:11px;color:var(--muted);-webkit-text-fill-color:var(--muted)">v4</small></div>
     <div class="actions">
       <button class="btn" id="new">+ Новый</button>
       <button class="btn" id="gear" aria-label="Настройки">⚙️</button>
@@ -100,9 +101,10 @@ textarea{flex:1;resize:none;max-height:140px;background:var(--panel);color:var(-
 </div>
 
 <script>
-/* ====== Бесплатные модели (без ключей). Если одна не отвечает — пробуется следующая. ====== */
-const MODELS = ["openai", "mistral"];
-const ENDPOINT = "https://text.pollinations.ai/openai";
+/* Бесплатный Classic API Pollinations: одна модель, выбирается сервером, ключ не нужен.
+   Лимит: 1 ответ в 45 секунд с IP, до 100 ответов в сутки. */
+const ENDPOINT_OPENAI = "https://text.pollinations.ai/openai";
+const ENDPOINT_PLAIN  = "https://text.pollinations.ai/";
 
 const $ = s => document.querySelector(s);
 const feed = $("#feed"), input = $("#input"), sendBtn = $("#send");
@@ -150,52 +152,63 @@ function render(){
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const LIMITED = [402, 429, 503];
 
-async function callModel(model, messages, signal){
-  const r = await fetch(ENDPOINT, {
+async function post(url, messages, signal){
+  const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages, private: true }),
+    body: JSON.stringify({ messages }),   // модель не указываем: сервер сам выберет доступную
     signal
   });
+  const body = await r.text().catch(() => "");
   if (!r.ok){
+    const m = body.match(/(?:retry after|через)\s*(\d+)\s*s/i);
     const err = new Error("HTTP " + r.status);
     err.status = r.status;
-    err.retryAfter = parseInt(r.headers.get("Retry-After") || "", 10) || 0;
+    err.retryAfter = (m ? parseInt(m[1], 10) : 0) || parseInt(r.headers.get("Retry-After") || "", 10) || 0;
     throw err;
   }
-  const data = await r.json();
-  const text = data?.choices?.[0]?.message?.content;
-  if (!text) throw new Error("Пустой ответ от модели " + model);
-  return text.trim();
+  let text = body;
+  try { const j = JSON.parse(body); text = j?.choices?.[0]?.message?.content ?? j?.content ?? body; } catch(e){}
+  text = String(text || "").trim();
+  if (!text) throw new Error("Пустой ответ от сервера");
+  return text;
 }
 
-/* Бесплатный API пускает по одному запросу с IP. При лимите (402/429/503)
-   ждём и повторяем тот же запрос, а не засыпаем сервер другими моделями. */
+function buildMessages(){
+  const sys = { role: "system", content: "Ты KendrrAi, дружелюбный ИИ-помощник. Отвечай на языке пользователя. " + LEN[state.len] };
+  // лимит API: 16 000 символов на запрос — берём только свежую часть переписки
+  const out = []; let total = sys.content.length;
+  for (let i = history.length - 1; i >= 0 && out.length < 20; i--){
+    total += history[i].content.length;
+    if (total > 12000 && out.length) break;
+    out.unshift(history[i]);
+  }
+  return [sys, ...out];
+}
+
 async function ask(onWait){
-  const messages = [
-    { role: "system", content: "Ты KendrrAi, дружелюбный ИИ-помощник. Отвечай на языке пользователя. " + LEN[state.len] },
-    ...history.slice(-20)
-  ];
+  const messages = buildMessages();
   let lastErr;
-  for (const model of MODELS){
-    for (let attempt = 0; attempt < 6; attempt++){
+  for (let attempt = 0; attempt < 4; attempt++){
+    for (const url of [ENDPOINT_OPENAI, ENDPOINT_PLAIN]){
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 60000);
-      try { return await callModel(model, messages, ctrl.signal); }
+      try { return await post(url, messages, ctrl.signal); }
       catch(e){
         lastErr = e;
-        const limited = [402, 429, 503].includes(e.status);
-        if (!limited) break;                       // другая ошибка → следующая модель
-        const sec = Math.min(Math.max(e.retryAfter || 12, 8), 45);
-        for (let s = sec; s > 0; s--){
-          onWait && onWait("Сервис занят, повтор через " + s + " с…");
-          await sleep(1000);
-        }
-        onWait && onWait("");
+        if (LIMITED.includes(e.status)) break;   // лимит: ждём, а не пробуем другой адрес
       }
       finally { clearTimeout(t); }
     }
+    if (!LIMITED.includes(lastErr.status)) throw lastErr;
+    const sec = Math.min(Math.max((lastErr.retryAfter || 45) + 2, 10), 60);
+    for (let s = sec; s > 0; s--){
+      onWait && onWait("Сервис занят, повтор через " + s + " с…");
+      await sleep(1000);
+    }
+    onWait && onWait("");
   }
   throw lastErr;
 }
@@ -234,7 +247,7 @@ async function send(){
     speak(answer);
   } catch(e){
     wait.className = "msg err";
-    wait.textContent = "Ошибка ИИ: " + (e.name === "AbortError" ? "сервер не ответил вовремя" : (e.status ? "сервер вернул " + e.status + " (бесплатный лимит)" : e.message)) + ". Подождите минуту и попробуйте ещё раз.";
+    wait.textContent = "Ошибка ИИ: " + (e.name === "AbortError" ? "сервер не ответил вовремя" : (LIMITED.includes(e.status) ? "бесплатный лимит исчерпан (1 ответ в 45 с, до 100 в сутки)" : (e.status ? "сервер вернул " + e.status : e.message))) + ". Подождите минуту и попробуйте ещё раз.";
     history.pop(); // чтобы неудачное сообщение не ломало контекст
   }
   busy = false; sendBtn.disabled = false;
