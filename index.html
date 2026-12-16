@@ -1,102 +1,247 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <meta http-equiv="Pragma" content="no-cache">
-  <meta http-equiv="Expires" content="0">
-  <title>KendrrAi</title>
-  <style>
-    :root{--bg:#000;--surface:#141416;--surface2:#222226;--text:#f5f5f7;--muted:#8e8e93;--accent:#7c5cff;--accent2:#4da3ff;--danger:#ff6b6b;--font-size:16px}
-    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-    body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-size:var(--font-size);display:flex;flex-direction:column;height:100dvh;overflow:hidden}
-    header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid #1f1f23;flex-shrink:0}
-    .brand{font-weight:700;font-size:1.05em;background:linear-gradient(90deg,var(--accent2),var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-    .header-actions{display:flex;gap:8px}.icon-btn{background:var(--surface);border:1px solid #26262b;color:var(--text);border-radius:999px;padding:7px 11px;font-size:13px;cursor:pointer}
-    .icon-btn:active{opacity:.7}
-    #chat{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
-    .msg{line-height:1.42;overflow-wrap:anywhere;white-space:pre-wrap}.msg.user{border-left:3px solid var(--accent2);padding:7px 0 7px 10px;color:#d1d1d6}.msg.ai{color:var(--text)}.msg.error{color:var(--danger);font-size:.92em}.typing{color:var(--muted);font-size:.9em}
-    footer{padding:8px 12px max(12px,env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid #1f1f23;display:flex;gap:8px;align-items:center;flex-shrink:0}
-    #prompt{min-width:0;flex:1;background:var(--surface);border:1px solid #28282d;color:var(--text);border-radius:22px;padding:11px 14px;font-size:16px;outline:none}
-    #sendBtn{width:42px;height:42px;border-radius:50%;border:0;background:linear-gradient(135deg,var(--accent2),var(--accent));color:#fff;font-size:18px;font-weight:700;cursor:pointer;flex-shrink:0}
-    #sendBtn:disabled{opacity:.4}
-    #settingsModal{position:fixed;inset:0;background:var(--bg);z-index:50;display:none;flex-direction:column;padding:14px;padding-top:max(14px,env(safe-area-inset-top));overflow-y:auto}
-    #settingsModal.open{display:flex}.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.modal-head h2{margin:0;font-size:20px}
-    .label{font-size:13px;color:var(--muted);margin:12px 0 6px}.seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border-radius:12px;padding:3px;gap:3px}.seg.two{grid-template-columns:repeat(2,1fr)}
-    .seg button{background:transparent;border:0;color:var(--muted);padding:9px 4px;border-radius:9px;font-size:13px;cursor:pointer}.seg button.active{background:var(--surface2);color:var(--text);font-weight:600}
-    .full-btn{width:100%;margin-top:14px;padding:11px;border-radius:12px;border:1px solid #2c2c32;background:var(--surface);color:var(--text);font-size:14px;cursor:pointer}.save-btn{background:linear-gradient(90deg,var(--accent2),var(--accent));border:0;font-weight:600}
-    .hint{font-size:12px;color:var(--muted);margin-top:6px}
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>KendrrAi</title>
+<style>
+:root{
+  --bg:#000; --panel:#111114; --line:#1f1f24; --text:#ececf1; --muted:#8b8b97;
+  --blue:#4f8cff; --violet:#7c5cff; --err:#ff6b6b; --fs:17px;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+#app{height:100%;display:flex;flex-direction:column;max-width:760px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
+.logo{font-size:24px;font-weight:700;background:linear-gradient(90deg,var(--blue),var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.actions{display:flex;gap:8px}
+.btn{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:10px 16px;font-size:15px;cursor:pointer}
+.btn:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#feed{flex:1;overflow-y:auto;padding:16px;font-size:var(--fs);line-height:1.5;-webkit-overflow-scrolling:touch}
+.msg{margin-bottom:18px;white-space:pre-wrap;word-wrap:break-word}
+.user{border-left:3px solid var(--blue);padding-left:14px;color:#c9c9d3}
+.ai{color:var(--text)}
+.err{color:var(--err)}
+.hint{color:var(--muted);text-align:center;margin-top:30vh}
+.dots span{display:inline-block;width:7px;height:7px;margin-right:4px;border-radius:50%;background:var(--muted);animation:b 1s infinite}
+.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,80%,100%{opacity:.25}40%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.dots span{animation:none}}
+footer{display:flex;gap:10px;padding:12px 16px;border-top:1px solid var(--line);align-items:flex-end}
+textarea{flex:1;resize:none;max-height:140px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:22px;padding:13px 16px;font:inherit;font-size:17px;line-height:1.35}
+#send{width:46px;height:46px;border-radius:50%;border:0;background:linear-gradient(135deg,var(--blue),var(--violet));color:#fff;font-size:22px;cursor:pointer;flex:none}
+#send:disabled{opacity:.5}
+#settings{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;z-index:10}
+#settings.open{display:flex}
+.sheet{width:100%;max-width:760px;background:var(--panel);border-radius:22px 22px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom,0px));max-height:90%;overflow:auto}
+.sheet h2{margin:0;font-size:20px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.group{margin:18px 0}
+.group>label{display:block;margin-bottom:8px;font-weight:600}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;padding:11px 0;border-radius:12px;border:1px solid var(--line);background:#0b0b0e;color:var(--text);font-size:15px;cursor:pointer}
+.seg button.on{background:linear-gradient(135deg,var(--blue),var(--violet));border-color:transparent;color:#fff}
+.note{color:var(--muted);font-size:13px;margin-top:6px}
+.row{display:flex;gap:10px;margin-top:8px}
+.row .btn{flex:1;border-radius:14px}
+.danger{color:var(--err)}
+</style>
 </head>
 <body>
-  <header><div class="brand">KendrrAi</div><div class="header-actions"><button class="icon-btn" id="newChatBtn" title="Новый чат">+ Новый</button><button class="icon-btn" id="openSettingsBtn" title="Настройки">⚙️</button></div></header>
-  <main id="chat"></main>
-  <footer><input id="prompt" type="text" placeholder="Спроси что-нибудь..." autocomplete="off"><button id="sendBtn" aria-label="Отправить">↑</button></footer>
-  <div id="settingsModal">
-    <div class="modal-head"><h2>Настройки</h2><button class="icon-btn" id="closeSettingsBtn">✕</button></div>
-    <div class="label">Длина ответа</div><div class="seg" id="lenSeg"><button data-val="short">Кратко</button><button data-val="medium" class="active">Средне</button><button data-val="long">Длинно</button></div>
-    <div class="hint">1–2 предложения / 3–5 / до 10–12</div>
-    <div class="label">Размер текста</div><div class="seg" id="fontSeg"><button data-val="14">A−</button><button data-val="16" class="active">A</button><button data-val="19">A+</button></div>
-    <div class="label">Озвучка ответа</div><div class="seg two" id="ttsSeg"><button data-val="off" class="active">Выкл</button><button data-val="on">Вкл</button></div>
-    <div class="hint">Озвучка зависит от поддержки браузера и устройства.</div>
-    <button class="full-btn" id="clearChatBtn">Очистить ленту</button><button class="full-btn save-btn" id="saveSettingsBtn">Сохранить</button>
-    <div class="hint" style="text-align:center;margin-top:12px">ИИ подключается напрямую через публичный API. Регистрация и переход на сторонние сайты не нужны. Бесплатный доступ может иметь ограничения.</div>
+<div id="app">
+  <header>
+    <div class="logo">KendrrAi</div>
+    <div class="actions">
+      <button class="btn" id="new">+ Новый</button>
+      <button class="btn" id="gear" aria-label="Настройки">⚙️</button>
+    </div>
+  </header>
+  <main id="feed" aria-live="polite"></main>
+  <footer>
+    <textarea id="input" rows="1" placeholder="Сообщение…" enterkeyhint="send"></textarea>
+    <button id="send" aria-label="Отправить">↑</button>
+  </footer>
+</div>
+
+<div id="settings">
+  <div class="sheet">
+    <div class="top"><h2>Настройки</h2><button class="btn" id="close" aria-label="Закрыть">✕</button></div>
+    <div class="group">
+      <label>Длина ответа</label>
+      <div class="seg" data-key="len">
+        <button data-v="short">Кратко</button><button data-v="mid">Средне</button><button data-v="long">Длинно</button>
+      </div>
+      <div class="note">1–2 предложения / 3–5 / до 10–12</div>
+    </div>
+    <div class="group">
+      <label>Размер текста</label>
+      <div class="seg" data-key="fs">
+        <button data-v="14">A−</button><button data-v="17">A</button><button data-v="20">A+</button>
+      </div>
+    </div>
+    <div class="group">
+      <label>Озвучка ответа</label>
+      <div class="seg" data-key="tts">
+        <button data-v="0">Выкл</button><button data-v="1">Вкл</button>
+      </div>
+      <div class="note">Озвучка зависит от поддержки браузера и устройства.</div>
+    </div>
+    <div class="row">
+      <button class="btn danger" id="clear">Очистить ленту</button>
+      <button class="btn" id="save">Сохранить</button>
+    </div>
+    <div class="note" style="margin-top:16px">ИИ подключается напрямую через публичный бесплатный API. Регистрация и ключи не нужны. Бесплатный доступ может иметь ограничения.</div>
   </div>
+</div>
+
 <script>
-  // KendrrAi cache cleanup: remove an older service worker/cache that may keep
-  // serving a previous build (including the obsolete Puter model configuration).
-  (async()=>{
-    try {
-      let changed=false;
-      if ("serviceWorker" in navigator) {
-        const registrations=await navigator.serviceWorker.getRegistrations();
-        for (const registration of registrations) {
-          await registration.unregister();
-          changed=true;
-        }
-      }
-      if ("caches" in window) {
-        const keys=await caches.keys();
-        for (const key of keys) {
-          await caches.delete(key);
-          changed=true;
-        }
-      }
-      if (changed && !sessionStorage.getItem("kendrr_cache_cleaned_v1")) {
-        sessionStorage.setItem("kendrr_cache_cleaned_v1","1");
-        location.reload();
-      }
-    } catch(e) { console.warn("KendrrAi cache cleanup:",e); }
-  })();
-</script>
-<script>
-  const APP_VERSION="2026.12.15-cachefix";
-  const STORAGE_KEY="kendrr_ai_v3";
-  let state={length:"medium",fontSize:"16",tts:"off",messages:[]};
-  try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY));if(saved&&typeof saved==="object")state={...state,...saved};if(!Array.isArray(state.messages))state.messages=[];}catch(e){}
-  const chatEl=document.getElementById("chat"),promptEl=document.getElementById("prompt"),sendBtn=document.getElementById("sendBtn"),modalEl=document.getElementById("settingsModal");
-  function saveState(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}catch(e){}}
-  function applyUI(){document.documentElement.style.setProperty("--font-size",state.fontSize+"px");document.querySelectorAll("#lenSeg button").forEach(b=>b.classList.toggle("active",b.dataset.val===state.length));document.querySelectorAll("#fontSeg button").forEach(b=>b.classList.toggle("active",b.dataset.val===state.fontSize));document.querySelectorAll("#ttsSeg button").forEach(b=>b.classList.toggle("active",b.dataset.val===state.tts));}
-  function normalizeMathText(value){let text=String(value??"");const replacements=[[/\\times\b/g,"×"],[/\\cdot\b/g,"·"],[/\\div\b/g,"÷"],[/\\pm\b/g,"±"],[/\\neq\b/g,"≠"],[/\\approx\b/g,"≈"],[/\\leq\b/g,"≤"],[/\\geq\b/g,"≥"],[/\\pi\b/g,"π"],[/\\rightarrow\b/g,"→"],[/\\infty\b/g,"∞"],[/\\sqrt\s*\{([^{}]+)\}/g,"√($1)"],[/\\left\b/g,""],[/\\right\b/g,""]];for(const [p,r] of replacements)text=text.replace(p,r);return text.replace(/\\\[|\\\]|\\\(|\\\)|\$\$?|\$/g,"");}
-  function formatAssistantMessage(value){let text=normalizeMathText(value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");text=text.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/`([^`]+)`/g,"<code>$1</code>");return text.replace(/\n/g,"<br>");}
-  function renderChat(){chatEl.innerHTML="";if(!state.messages.length){const welcome=document.createElement("div");welcome.className="msg ai";welcome.style.color="#8e8e93";welcome.textContent="Привет! Я KendrrAi. Задай свой вопрос.";chatEl.appendChild(welcome);return;}state.messages.forEach(m=>{const div=document.createElement("div");div.className="msg "+(m.role==="user"?"user":"ai");if(m.role==="user")div.textContent=m.content;else div.innerHTML=formatAssistantMessage(m.content);chatEl.appendChild(div);});chatEl.scrollTop=chatEl.scrollHeight;}
-  function speak(text){if(state.tts!=="on"||!("speechSynthesis" in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="ru-RU";window.speechSynthesis.speak(u);}
-  function getSystemPrompt(){const rules={short:"Отвечай на русском языке максимально кратко: 1–2 предложения, без лишней воды.",medium:"Отвечай на русском языке понятно и по делу: 3–5 предложений.",long:"Отвечай на русском языке подробно, но структурированно: до 10–12 предложений."};return "Ты полезный ИИ-ассистент KendrrAi. Отвечай на русском понятно, без технического мусора и без пустого вступления. ВНИМАТЕЛЬНО ОПРЕДЕЛЯЙ ТИП ЗАДАНИЯ И ВЫБИРАЙ ОФОРМЛЕНИЕ ПО СИТУАЦИИ. Если это задача по физике с вычислениями: Дано, Найти, Решение (формула, преобразование, подстановка с единицами), Ответ. Если нет числовых данных, не выдумывай Дано. Для математики показывай формулу/уравнение и решение по шагам. Для геометрии используй Дано, Доказать, Доказательство только когда требуется. Для химии записывай реакцию, коэффициенты и расчёты. Для других предметов выбирай подходящий формат. Используй обычные символы ×, ·, ÷, +, −, =, ², ³; дроби пиши через /. Не используй LaTeX, обратные слеши, JSON и кодовые блоки. Всегда проверяй единицы и вычисления. "+(rules[state.length]||rules.medium);}
-  function cleanAnswer(value){if(value==null)return "";if(typeof value!=="string")value=String(value);let t=value.trim();for(let i=0;i<2;i++){const looks=(t.startsWith("{")&&t.endsWith("}"))||(t.startsWith("[")&&t.endsWith("]"))||(t.startsWith('"')&&t.endsWith('"'));if(!looks)break;try{const p=JSON.parse(t);if(typeof p==="string"){t=p.trim();continue;}if(p&&typeof p==="object"){const c=p.answer??p.response??p.text??p.content??p.message?.content??p.choices?.[0]?.message?.content;if(typeof c==="string"){t=c.trim();continue;}}}catch(_){}break;}t=t.replace(/^```(?:json|text|markdown)?\s*/i,"").replace(/\s*```$/ ,"").trim();return t;}
-  function extractAnswer(data){if(typeof data==="string")return cleanAnswer(data);const c=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.message?.content??data?.answer??data?.response??data?.content??data?.text;if(typeof c==="string")return cleanAnswer(c);if(Array.isArray(c))return cleanAnswer(c.map(x=>x?.text||"").join(""));return "";}
-  async function queryAI(history){const messages=[{role:"system",content:getSystemPrompt()},...history.slice(-12)];
-    // Используем поддерживаемый публичный endpoint Pollinations.
-    const response=await fetch("https://text.pollinations.ai/openai",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"openai-fast",messages,temperature:0.2})});
-    const raw=await response.text();if(!response.ok){let detail=raw;try{const p=JSON.parse(raw);detail=p.error?.message||p.message||raw;}catch(_){}const e=new Error(detail||`HTTP ${response.status}`);e.status=response.status;throw e;}let data=raw;try{data=JSON.parse(raw);}catch(_){}const answer=extractAnswer(data);if(answer)return answer;if(typeof data==="string"&&data.trim())return cleanAnswer(data);throw new Error("ИИ вернул пустой ответ. Попробуй ещё раз.");}
-  function friendlyError(error){const raw=String(error?.message||error||"");if(error?.status===401||error?.status===403)return "Бесплатный API сейчас требует доступ или временно ограничил анонимные запросы. Это ограничение сервиса.";if(error?.status===402||error?.status===429)return "Бесплатный лимит ИИ временно исчерпан. Подожди и попробуй позже.";if(/failed to fetch|network|fetch|connection/i.test(raw))return "Не удалось связаться с ИИ. Проверь интернет или попробуй позже.";if(/cors/i.test(raw))return "Браузер заблокировал запрос к API. Попробуй открыть сайт через GitHub Pages.";return "Ошибка ИИ: "+raw.slice(0,180);}
-  async function handleSend(){const value=promptEl.value.trim();if(!value||sendBtn.disabled)return;promptEl.value="";state.messages.push({role:"user",content:value});saveState();renderChat();const typing=document.createElement("div");typing.className="typing";typing.textContent="Думаю…";chatEl.appendChild(typing);chatEl.scrollTop=chatEl.scrollHeight;sendBtn.disabled=true;try{const answer=await queryAI(state.messages);typing.remove();state.messages.push({role:"assistant",content:answer});saveState();renderChat();speak(answer);}catch(e){typing.remove();const err=document.createElement("div");err.className="msg error";err.textContent=friendlyError(e);chatEl.appendChild(err);chatEl.scrollTop=chatEl.scrollHeight;promptEl.value=value;}finally{sendBtn.disabled=false;}}
-  sendBtn.addEventListener("click",handleSend);promptEl.addEventListener("keydown",e=>{if(e.key==="Enter")handleSend();});
-  document.getElementById("newChatBtn").addEventListener("click",()=>{state.messages=[];saveState();renderChat();});document.getElementById("openSettingsBtn").addEventListener("click",()=>modalEl.classList.add("open"));document.getElementById("closeSettingsBtn").addEventListener("click",()=>modalEl.classList.remove("open"));
-  document.getElementById("saveSettingsBtn").addEventListener("click",()=>{saveState();applyUI();modalEl.classList.remove("open");});document.getElementById("clearChatBtn").addEventListener("click",()=>{state.messages=[];saveState();renderChat();modalEl.classList.remove("open");});
-  document.querySelectorAll("#lenSeg button").forEach(b=>b.addEventListener("click",()=>{state.length=b.dataset.val;applyUI();}));document.querySelectorAll("#fontSeg button").forEach(b=>b.addEventListener("click",()=>{state.fontSize=b.dataset.val;applyUI();}));document.querySelectorAll("#ttsSeg button").forEach(b=>b.addEventListener("click",()=>{state.tts=b.dataset.val;applyUI();}));
-  applyUI();renderChat();
+/* ====== Бесплатные модели (без ключей). Если одна не отвечает — пробуется следующая. ====== */
+const MODELS = ["openai", "openai-fast", "mistral", "llama"];
+const ENDPOINT = "https://text.pollinations.ai/openai";
+
+const $ = s => document.querySelector(s);
+const feed = $("#feed"), input = $("#input"), sendBtn = $("#send");
+
+const LEN = {
+  short: "Отвечай очень кратко: 1–2 предложения.",
+  mid:   "Отвечай средней длины: 3–5 предложений.",
+  long:  "Отвечай развёрнуто: до 10–12 предложений."
+};
+
+let state = load("kendrr_state", { len: "mid", fs: "17", tts: "0" });
+let history = load("kendrr_history", []);
+let busy = false;
+
+function load(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch(e){ return d; } }
+function store(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+
+function applyState(){
+  document.documentElement.style.setProperty("--fs", state.fs + "px");
+  document.querySelectorAll(".seg").forEach(seg => {
+    const key = seg.dataset.key;
+    seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", String(state[key]) === b.dataset.v));
+  });
+}
+
+function addMsg(text, cls){
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = text;
+  feed.appendChild(d);
+  feed.scrollTop = feed.scrollHeight;
+  return d;
+}
+
+function render(){
+  feed.innerHTML = "";
+  if (!history.length){
+    const h = document.createElement("div");
+    h.className = "hint";
+    h.textContent = "Напишите что-нибудь, чтобы начать.";
+    feed.appendChild(h);
+    return;
+  }
+  history.forEach(m => addMsg(m.content, m.role === "user" ? "user" : "ai"));
+}
+
+async function callModel(model, messages, signal){
+  const r = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, messages, private: true }),
+    signal
+  });
+  if (!r.ok) throw new Error("HTTP " + r.status + ": " + (await r.text()).slice(0, 160));
+  const data = await r.json();
+  const text = data?.choices?.[0]?.message?.content;
+  if (!text) throw new Error("Пустой ответ от модели " + model);
+  return text.trim();
+}
+
+async function ask(){
+  const messages = [
+    { role: "system", content: "Ты KendrrAi, дружелюбный ИИ-помощник. Отвечай на языке пользователя. " + LEN[state.len] },
+    ...history.slice(-20)
+  ];
+  let lastErr;
+  for (const model of MODELS){
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 45000);
+    try { return await callModel(model, messages, ctrl.signal); }
+    catch(e){ lastErr = e; }
+    finally { clearTimeout(t); }
+  }
+  throw lastErr;
+}
+
+function speak(text){
+  if (state.tts !== "1" || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = /[а-яё]/i.test(text) ? "ru-RU" : "en-US";
+  speechSynthesis.speak(u);
+}
+
+async function send(){
+  const text = input.value.trim();
+  if (!text || busy) return;
+  busy = true; sendBtn.disabled = true;
+  if (!history.length) feed.innerHTML = "";
+  history.push({ role: "user", content: text });
+  addMsg(text, "user");
+  input.value = ""; input.style.height = "auto";
+
+  const wait = document.createElement("div");
+  wait.className = "msg ai";
+  wait.innerHTML = '<div class="dots"><span></span><span></span><span></span></div>';
+  feed.appendChild(wait); feed.scrollTop = feed.scrollHeight;
+
+  try {
+    const answer = await ask();
+    wait.textContent = answer;
+    history.push({ role: "assistant", content: answer });
+    store("kendrr_history", history);
+    speak(answer);
+  } catch(e){
+    wait.className = "msg err";
+    wait.textContent = "Ошибка ИИ: " + (e.name === "AbortError" ? "сервер не ответил за 45 секунд" : e.message) + ". Попробуйте ещё раз.";
+    history.pop(); // чтобы неудачное сообщение не ломало контекст
+  }
+  busy = false; sendBtn.disabled = false;
+  feed.scrollTop = feed.scrollHeight;
+}
+
+/* ===== События ===== */
+sendBtn.onclick = send;
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+});
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 140) + "px";
+});
+$("#new").onclick = () => { history = []; store("kendrr_history", history); speechSynthesis?.cancel?.(); render(); };
+$("#gear").onclick = () => $("#settings").classList.add("open");
+const closeSettings = () => $("#settings").classList.remove("open");
+$("#close").onclick = closeSettings;
+$("#settings").addEventListener("click", e => { if (e.target.id === "settings") closeSettings(); });
+$("#save").onclick = () => { store("kendrr_state", state); closeSettings(); };
+$("#clear").onclick = () => { history = []; store("kendrr_history", history); render(); closeSettings(); };
+document.querySelectorAll(".seg").forEach(seg => {
+  seg.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    state[seg.dataset.key] = b.dataset.v;
+    if (seg.dataset.key === "tts" && b.dataset.v === "0") speechSynthesis?.cancel?.();
+    applyState(); store("kendrr_state", state);
+  });
+});
+
+applyState(); render();
 </script>
 </body>
 </html>
