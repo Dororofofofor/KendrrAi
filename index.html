@@ -96,15 +96,17 @@ textarea{flex:1;resize:none;max-height:140px;background:var(--panel);color:var(-
       <button class="btn danger" id="clear">Очистить ленту</button>
       <button class="btn" id="save">Сохранить</button>
     </div>
-    <div class="note" style="margin-top:16px">ИИ подключается напрямую через публичный бесплатный API. Регистрация и ключи не нужны. Бесплатный доступ может иметь ограничения.</div>
+    <div class="note" style="margin-top:16px">ИИ подключается напрямую к бесплатным публичным серверам. Регистрация и ключи не нужны. Если один занят, приложение само пробует другой.</div>
   </div>
 </div>
 
 <script>
-/* Бесплатный Classic API Pollinations: одна модель, выбирается сервером, ключ не нужен.
-   Лимит: 1 ответ в 45 секунд с IP, до 100 ответов в сутки. */
-const ENDPOINT_OPENAI = "https://text.pollinations.ai/openai";
-const ENDPOINT_PLAIN  = "https://text.pollinations.ai/";
+/* Бесплатно, без регистрации и ключей. Несколько серверов по очереди:
+   1) LLM7.io (до 30 запросов/мин), 2) Pollinations (1 ответ в 45 с с IP), 3) Pollinations GET.
+   Если один занят или упал (400/429/502...), приложение само переходит к следующему. */
+const LLM7 = "https://api.llm7.io/v1";
+const POLL_OPENAI = "https://text.pollinations.ai/openai";
+const POLL_GET = "https://text.pollinations.ai/";
 
 const $ = s => document.querySelector(s);
 const feed = $("#feed"), input = $("#input"), sendBtn = $("#send");
@@ -154,11 +156,16 @@ function render(){
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LIMITED = [402, 429, 503];
 
-async function post(url, messages, signal){
+function clean(t){
+  return String(t || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+async function post(url, messages, signal, model){
+  const payload = model ? { model, messages } : { messages };
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages }),   // модель не указываем: сервер сам выберет доступную
+    body: JSON.stringify(payload),
     signal
   });
   const body = await r.text().catch(() => "");
@@ -171,13 +178,17 @@ async function post(url, messages, signal){
   }
   let text = body;
   try { const j = JSON.parse(body); text = j?.choices?.[0]?.message?.content ?? j?.content ?? body; } catch(e){}
-  text = String(text || "").trim();
+  text = clean(text);
   if (!text) throw new Error("Пустой ответ от сервера");
   return text;
 }
 
-function buildMessages(){
+function buildMessages(short){
   const sys = { role: "system", content: "Ты KendrrAi, дружелюбный ИИ-помощник. Отвечай на языке пользователя. " + LEN[state.len] };
+  if (short){
+    const last = history[history.length - 1];
+    return [sys, { role: "user", content: String(last.content).slice(0, 3000) }];
+  }
   // лимит API: 16 000 символов на запрос — берём только свежую часть переписки
   const out = []; let total = sys.content.length;
   for (let i = history.length - 1; i >= 0 && out.length < 20; i--){
@@ -188,22 +199,58 @@ function buildMessages(){
   return [sys, ...out];
 }
 
+let llm7Model = null;
+async function pickLLM7Model(signal){
+  if (llm7Model) return llm7Model;
+  const r = await fetch(LLM7 + "/models", { signal });
+  if (!r.ok){ const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+  const j = await r.json();
+  const list = Array.isArray(j) ? j : (j.data || []);
+  const ids = list.map(m => typeof m === "string" ? m : (m.id || m.name)).filter(Boolean)
+    .filter(id => !/r1|reason|embed|whisper|tts|image|vision|code|audio|moderation/i.test(id));
+  const prefs = [/gpt-4o-mini/i, /gpt-4\.1-mini/i, /llama.*70b|llama-3\.3/i, /mistral/i, /qwen/i, /gemini/i];
+  for (const p of prefs){ const f = ids.find(id => p.test(id)); if (f) return (llm7Model = f); }
+  if (ids.length) return (llm7Model = ids[0]);
+  throw new Error("Нет моделей");
+}
+
+const PROVIDERS = [
+  async (msgs, signal) => post(LLM7 + "/chat/completions", msgs, signal, await pickLLM7Model(signal)),
+  async (msgs, signal) => post(POLL_OPENAI, msgs, signal),
+  async (msgs, signal) => {
+    const sys = msgs[0].content;
+    const last = msgs[msgs.length - 1].content.slice(0, 1500);
+    const r = await fetch(POLL_GET + encodeURIComponent(last) + "?system=" + encodeURIComponent(sys), { signal });
+    if (!r.ok){ const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+    const t = clean(await r.text());
+    if (!t) throw new Error("Пустой ответ от сервера");
+    return t;
+  }
+];
+
+async function tryProvider(fn, msgs){
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 30000);
+  try { return await fn(msgs, ctrl.signal); }
+  finally { clearTimeout(t); }
+}
+
 async function ask(onWait){
-  const messages = buildMessages();
-  let lastErr;
-  for (let attempt = 0; attempt < 4; attempt++){
-    for (const url of [ENDPOINT_OPENAI, ENDPOINT_PLAIN]){
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 60000);
-      try { return await post(url, messages, ctrl.signal); }
+  const full = buildMessages(false), short = buildMessages(true);
+  let lastErr = new Error("нет ответа");
+  const pauses = [4, 10, 20];
+  for (let round = 0; round < pauses.length + 1; round++){
+    for (const fn of PROVIDERS){
+      try { return await tryProvider(fn, full); }
       catch(e){
         lastErr = e;
-        if (LIMITED.includes(e.status)) break;   // лимит: ждём, а не пробуем другой адрес
+        if (e.status === 400){          // слишком длинный/неверный запрос: пробуем только последнее сообщение
+          try { return await tryProvider(fn, short); } catch(e2){ lastErr = e2; }
+        }
       }
-      finally { clearTimeout(t); }
     }
-    if (!LIMITED.includes(lastErr.status)) throw lastErr;
-    const sec = Math.min(Math.max((lastErr.retryAfter || 45) + 2, 10), 60);
+    if (round === pauses.length) break;
+    const sec = pauses[round];
     for (let s = sec; s > 0; s--){
       onWait && onWait("Сервис занят, повтор через " + s + " с…");
       await sleep(1000);
@@ -247,7 +294,7 @@ async function send(){
     speak(answer);
   } catch(e){
     wait.className = "msg err";
-    wait.textContent = "Ошибка ИИ: " + (e.name === "AbortError" ? "сервер не ответил вовремя" : (LIMITED.includes(e.status) ? "бесплатный лимит исчерпан (1 ответ в 45 с, до 100 в сутки)" : (e.status ? "сервер вернул " + e.status : e.message))) + ". Подождите минуту и попробуйте ещё раз.";
+    wait.textContent = "Ошибка ИИ: " + (e.name === "AbortError" ? "сервер не ответил вовремя" : (e.status ? "бесплатные серверы сейчас недоступны (код " + e.status + ")" : e.message)) + ". Попробуйте ещё раз через минуту.";
     history.pop(); // чтобы неудачное сообщение не ломало контекст
   }
   busy = false; sendBtn.disabled = false;
