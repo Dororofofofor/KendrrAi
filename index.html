@@ -56,7 +56,7 @@ textarea{flex:1;resize:none;max-height:140px;background:var(--panel);color:var(-
 <body>
 <div id="app">
   <header>
-    <div class="logo">KendrrAi <small style="font-size:11px;color:var(--muted);-webkit-text-fill-color:var(--muted)">v4</small></div>
+    <div class="logo">KendrrAi <small style="font-size:11px;color:var(--muted);-webkit-text-fill-color:var(--muted)">v6</small></div>
     <div class="actions">
       <button class="btn" id="new">+ Новый</button>
       <button class="btn" id="gear" aria-label="Настройки">⚙️</button>
@@ -173,6 +173,7 @@ async function post(url, messages, signal, model){
     const m = body.match(/(?:retry after|через)\s*(\d+)\s*s/i);
     const err = new Error("HTTP " + r.status);
     err.status = r.status;
+    err.detail = body.slice(0, 80);
     err.retryAfter = (m ? parseInt(m[1], 10) : 0) || parseInt(r.headers.get("Retry-After") || "", 10) || 0;
     throw err;
   }
@@ -221,7 +222,10 @@ async function llm7Models(signal){
 
 async function viaLLM7(msgs, signal){
   let last;
-  for (const model of (await llm7Models(signal)).slice(0, 4)){
+  const models = (await llm7Models(signal)).slice(0, 4);
+  let mi = 0, tries429 = 0;
+  while (mi < models.length){
+    const model = models[mi];
     try {
       const r = await fetch(LLM7 + "/chat/completions", {
         method: "POST",
@@ -230,14 +234,21 @@ async function viaLLM7(msgs, signal){
         signal
       });
       const body = await r.text().catch(() => "");
-      if (!r.ok){ const e = new Error("HTTP " + r.status); e.status = r.status; last = e; if (r.status === 429) throw e; continue; }
+      if (r.status === 429){
+        const e = new Error("HTTP 429"); e.status = 429; e.detail = body.slice(0, 80); last = e;
+        if (++tries429 > 3) throw e;
+        const ra = parseInt(r.headers.get("Retry-After") || "", 10) || parseInt((body.match(/(\d+)\s*s/) || [])[1] || "", 10) || 2;
+        await sleep(Math.min(Math.max(ra, 1), 6) * 1000 + 300);
+        continue;                      // тот же запрос ещё раз
+      }
+      if (!r.ok){ const e = new Error("HTTP " + r.status); e.status = r.status; e.detail = body.slice(0, 80); last = e; mi++; continue; }
       let text = body;
       try { const j = JSON.parse(body); text = j?.choices?.[0]?.message?.content ?? body; } catch(e){}
       text = clean(text);
-      if (!text){ last = new Error("пустой ответ"); continue; }
+      if (!text){ last = new Error("пустой ответ"); mi++; continue; }
       llm7Model = model;
       return text;
-    } catch(e){ if (e.status === 429 || e.name === "AbortError" || e.name === "TypeError") throw e; last = e; }
+    } catch(e){ if (e.status === 429 || e.name === "AbortError" || e.name === "TypeError") throw e; last = e; mi++; }
   }
   throw last || new Error("нет ответа");
 }
@@ -245,15 +256,31 @@ async function viaLLM7(msgs, signal){
 const NAMES = ["LLM7", "Pollinations", "Pollinations-GET"];
 const PROVIDERS = [
   viaLLM7,
-  async (msgs, signal) => post(POLL_OPENAI, msgs, signal),
+  async (msgs, signal) => {
+    let last;
+    for (const model of ["openai", "openai-fast", "mistral"]){
+      try { return await post(POLL_OPENAI, msgs, signal, model); }
+      catch(e){ last = e; if (e.status !== 400 && e.status !== 404 && e.status !== 422) throw e; }
+    }
+    throw last;
+  },
   async (msgs, signal) => {
     const sys = msgs[0].content;
     const last = msgs[msgs.length - 1].content.slice(0, 1500);
-    const r = await fetch(POLL_GET + encodeURIComponent(last) + "?system=" + encodeURIComponent(sys), { signal });
-    if (!r.ok){ const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
-    const t = clean(await r.text());
-    if (!t) throw new Error("Пустой ответ от сервера");
-    return t;
+    const variants = [
+      POLL_GET + encodeURIComponent(last) + "?model=openai&system=" + encodeURIComponent(sys),
+      POLL_GET + encodeURIComponent(sys + "\n\n" + last) + "?model=openai",
+      POLL_GET + encodeURIComponent(last)
+    ];
+    let err;
+    for (const u of variants){
+      const r = await fetch(u, { signal });
+      const body = await r.text().catch(() => "");
+      if (r.ok){ const t = clean(body); if (t) return t; err = new Error("пустой ответ"); continue; }
+      err = new Error("HTTP " + r.status); err.status = r.status; err.detail = body.slice(0, 80);
+      if (r.status === 429 || r.status >= 500) throw err;
+    }
+    throw err;
   }
 ];
 
@@ -267,9 +294,9 @@ async function tryProvider(fn, msgs){
 async function ask(onWait){
   const full = buildMessages(false), short = buildMessages(true);
   let lastErr = new Error("нет ответа");
-  const pauses = [4, 10, 20];
+  const pauses = [2, 5, 8, 12];
   const diag = {};
-  const why = e => e.status ? String(e.status) : (e.name === "AbortError" ? "таймаут" : (e.name === "TypeError" ? "нет связи/блок" : (e.message || "ошибка")));
+  const why = e => e.status ? (e.status + (e.detail ? " " + e.detail.replace(/\s+/g, " ").slice(0, 70) : "")) : (e.name === "AbortError" ? "таймаут" : (e.name === "TypeError" ? "нет связи/блок" : (e.message || "ошибка")));
   const diagText = () => Object.keys(diag).map(k => k + ": " + diag[k]).join("; ");
   for (let round = 0; round < pauses.length + 1; round++){
     for (let i = 0; i < PROVIDERS.length; i++){
