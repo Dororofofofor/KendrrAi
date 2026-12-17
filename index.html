@@ -200,22 +200,51 @@ function buildMessages(short){
 }
 
 let llm7Model = null;
-async function pickLLM7Model(signal){
-  if (llm7Model) return llm7Model;
-  const r = await fetch(LLM7 + "/models", { signal });
-  if (!r.ok){ const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
-  const j = await r.json();
-  const list = Array.isArray(j) ? j : (j.data || []);
-  const ids = list.map(m => typeof m === "string" ? m : (m.id || m.name)).filter(Boolean)
-    .filter(id => !/r1|reason|embed|whisper|tts|image|vision|code|audio|moderation/i.test(id));
-  const prefs = [/gpt-4o-mini/i, /gpt-4\.1-mini/i, /llama.*70b|llama-3\.3/i, /mistral/i, /qwen/i, /gemini/i];
-  for (const p of prefs){ const f = ids.find(id => p.test(id)); if (f) return (llm7Model = f); }
-  if (ids.length) return (llm7Model = ids[0]);
-  throw new Error("Нет моделей");
+async function llm7Models(signal){
+  if (llm7Model) return [llm7Model];
+  const base = ["default", "gpt-4o-mini-2024-07-18", "gpt-4.1-nano-2025-04-14", "mistral-small-3.1-24b-instruct-2503"];
+  try {
+    const r = await fetch(LLM7 + "/models", { signal });
+    if (r.ok){
+      const j = await r.json();
+      const list = Array.isArray(j) ? j : (j.data || []);
+      const ids = list.map(m => typeof m === "string" ? m : (m.id || m.name)).filter(Boolean)
+        .filter(id => !/r1|reason|embed|whisper|tts|image|vision|code|audio|moderation/i.test(id));
+      const prefs = [/gpt-4o-mini/i, /gpt-4\.1/i, /llama.*70b|llama-3\.3/i, /mistral/i, /qwen/i];
+      const pick = [];
+      for (const p of prefs){ const f = ids.find(id => p.test(id)); if (f && !pick.includes(f)) pick.push(f); }
+      return [...pick, ...base];
+    }
+  } catch(e){}
+  return base;
 }
 
+async function viaLLM7(msgs, signal){
+  let last;
+  for (const model of (await llm7Models(signal)).slice(0, 4)){
+    try {
+      const r = await fetch(LLM7 + "/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer unused" },
+        body: JSON.stringify({ model, messages: msgs }),
+        signal
+      });
+      const body = await r.text().catch(() => "");
+      if (!r.ok){ const e = new Error("HTTP " + r.status); e.status = r.status; last = e; if (r.status === 429) throw e; continue; }
+      let text = body;
+      try { const j = JSON.parse(body); text = j?.choices?.[0]?.message?.content ?? body; } catch(e){}
+      text = clean(text);
+      if (!text){ last = new Error("пустой ответ"); continue; }
+      llm7Model = model;
+      return text;
+    } catch(e){ if (e.status === 429 || e.name === "AbortError" || e.name === "TypeError") throw e; last = e; }
+  }
+  throw last || new Error("нет ответа");
+}
+
+const NAMES = ["LLM7", "Pollinations", "Pollinations-GET"];
 const PROVIDERS = [
-  async (msgs, signal) => post(LLM7 + "/chat/completions", msgs, signal, await pickLLM7Model(signal)),
+  viaLLM7,
   async (msgs, signal) => post(POLL_OPENAI, msgs, signal),
   async (msgs, signal) => {
     const sys = msgs[0].content;
@@ -239,20 +268,25 @@ async function ask(onWait){
   const full = buildMessages(false), short = buildMessages(true);
   let lastErr = new Error("нет ответа");
   const pauses = [4, 10, 20];
+  const diag = {};
+  const why = e => e.status ? String(e.status) : (e.name === "AbortError" ? "таймаут" : (e.name === "TypeError" ? "нет связи/блок" : (e.message || "ошибка")));
+  const diagText = () => Object.keys(diag).map(k => k + ": " + diag[k]).join("; ");
   for (let round = 0; round < pauses.length + 1; round++){
-    for (const fn of PROVIDERS){
+    for (let i = 0; i < PROVIDERS.length; i++){
+      const fn = PROVIDERS[i];
       try { return await tryProvider(fn, full); }
       catch(e){
-        lastErr = e;
+        lastErr = e; diag[NAMES[i]] = why(e);
         if (e.status === 400){          // слишком длинный/неверный запрос: пробуем только последнее сообщение
-          try { return await tryProvider(fn, short); } catch(e2){ lastErr = e2; }
+          try { return await tryProvider(fn, short); } catch(e2){ lastErr = e2; diag[NAMES[i]] = why(e2); }
         }
       }
     }
+    lastErr.diag = diagText();
     if (round === pauses.length) break;
     const sec = pauses[round];
     for (let s = sec; s > 0; s--){
-      onWait && onWait("Сервис занят, повтор через " + s + " с…");
+      onWait && onWait("Сервис занят, повтор через " + s + " с…" + (lastErr.diag ? "\n(" + lastErr.diag + ")" : ""));
       await sleep(1000);
     }
     onWait && onWait("");
@@ -294,7 +328,7 @@ async function send(){
     speak(answer);
   } catch(e){
     wait.className = "msg err";
-    wait.textContent = "Ошибка ИИ: " + (e.name === "AbortError" ? "сервер не ответил вовремя" : (e.status ? "бесплатные серверы сейчас недоступны (код " + e.status + ")" : e.message)) + ". Попробуйте ещё раз через минуту.";
+    wait.textContent = "Ошибка ИИ: " + (e.name === "AbortError" ? "сервер не ответил вовремя" : "бесплатные серверы сейчас недоступны" + (e.diag ? " (" + e.diag + ")" : "")) + ". Попробуйте ещё раз через минуту.";
     history.pop(); // чтобы неудачное сообщение не ломало контекст
   }
   busy = false; sendBtn.disabled = false;
