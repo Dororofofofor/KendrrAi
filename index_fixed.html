@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>KendrrAi</title>
+<style>
+:root{color-scheme:dark;--bg:#000;--panel:#151519;--line:#292930;--text:#f4f4f7;--muted:#92929d;--blue:#5795ff;--violet:#805cff;--err:#ff7777;--fs:16px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{overflow:hidden}
+#app{height:100%;height:100dvh;max-width:760px;margin:auto;display:flex;flex-direction:column;min-height:0}
+header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.logo{font-size:20px;font-weight:750;letter-spacing:-.5px;background:linear-gradient(90deg,var(--blue),var(--violet));background-clip:text;-webkit-background-clip:text;color:transparent;white-space:nowrap}
+.actions{display:flex;gap:6px}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:18px;padding:7px 11px;font-size:13px}
+#feed{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 12px;font-size:var(--fs);line-height:1.42}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}
+.user{border-left:2px solid var(--blue);padding:5px 0 5px 9px;color:#d4d9e5}
+.ai{color:var(--text)}
+.err{color:var(--err);font-size:.92em}
+.hint{color:var(--muted);text-align:center;font-size:13px;padding:14px 5px}
+.wait{color:var(--muted)}
+footer{flex:none;border-top:1px solid var(--line);padding:8px 10px max(8px,env(safe-area-inset-bottom))}
+#chatform{display:flex;align-items:center;gap:7px;margin:0}
+#input{flex:1;min-width:0;width:0;border:1px solid var(--line);border-radius:20px;background:var(--panel);color:var(--text);padding:11px 13px;font:inherit;font-size:16px;outline:none}
+#send{flex:none;width:42px;height:42px;border:0;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--violet));color:white;font-size:22px}
+#send:disabled{opacity:.45}
+#settings{position:fixed;inset:0;z-index:5;display:none;align-items:flex-end;background:#000b}
+#settings.open{display:flex}
+.sheet{width:100%;max-width:760px;margin:auto auto 0;background:#17171b;border:1px solid var(--line);border-radius:20px 20px 0 0;padding:16px;max-height:88%;overflow:auto}
+.sheethead{display:flex;justify-content:space-between;align-items:center}
+.sheet h2{font-size:19px;margin:0}
+.group{margin:16px 0}
+.group label{display:block;font-size:14px;margin-bottom:7px}
+.seg{display:flex;gap:5px}
+.seg button{flex:1;background:#09090c;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 2px;font-size:13px}
+.seg button.on{background:#344a79;border-color:#648cff}
+.note{font-size:12px;color:var(--muted);margin-top:7px;line-height:1.35}
+@media(max-width:320px){
+ header{padding:5px 7px;gap:4px}.logo{font-size:16px}
+ .btn{font-size:12px;padding:6px 8px}
+ #feed{padding:6px 8px;font-size:14px;line-height:1.35}
+ .msg{margin-bottom:8px}
+ footer{padding:5px 7px max(5px,env(safe-area-inset-bottom))}
+ #chatform{flex-direction:row;gap:5px}
+ #input{font-size:14px;padding:9px 10px;border-radius:16px}
+ #send{width:36px;height:36px;font-size:19px}
+}
+@media(max-height:400px){header{padding-top:4px;padding-bottom:4px}footer{padding-top:4px;padding-bottom:4px}#feed{padding-top:6px;padding-bottom:6px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header><div class="logo">KendrrAi</div><div class="actions"><button class="btn" id="new">+ Новый</button><button class="btn" id="gear" aria-label="Настройки">⚙</button></div></header>
+<main id="feed" aria-live="polite"></main>
+<footer><form id="chatform"><input id="input" type="text" placeholder="Сообщение…" autocomplete="off" enterkeyhint="send"><button id="send" type="submit" aria-label="Отправить">↑</button></form></footer>
+</div>
+<div id="settings"><section class="sheet"><div class="sheethead"><h2>Настройки</h2><button class="btn" id="close">Закрыть</button></div>
+<div class="group"><label>Длина ответа</label><div class="seg" data-key="len"><button data-v="short">Кратко</button><button data-v="mid">Средне</button><button data-v="long">Длинно</button></div></div>
+<div class="group"><label>Размер текста</label><div class="seg" data-key="fs"><button data-v="14">A−</button><button data-v="16">A</button><button data-v="19">A+</button></div></div>
+<div class="group"><label>Озвучка ответа</label><div class="seg" data-key="tts"><button data-v="0">Выкл</button><button data-v="1">Вкл</button></div></div>
+<div class="note">Используются публичные бесплатные серверы. Они могут временно ограничивать запросы.</div>
+<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="clear" style="flex:1">Очистить чат</button><button class="btn" id="save" style="flex:1">Готово</button></div>
+</section></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),feed=$("#feed"),input=$("#input"),sendBtn=$("#send");
+const LEN={short:"Отвечай кратко: 1–2 предложения.",mid:"Отвечай понятно и по делу: 3–5 предложений.",long:"Отвечай подробно и структурированно."};
+function load(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
+let state=load("kendrr_state",{len:"mid",fs:"16",tts:"0"}),history=load("kendrr_history",[]),busy=false;
+if(!Array.isArray(history))history=[];
+function apply(){document.documentElement.style.setProperty("--fs",(state.fs||"16")+"px");document.querySelectorAll(".seg").forEach(s=>s.querySelectorAll("button").forEach(b=>b.classList.toggle("on",String(state[s.dataset.key])===b.dataset.v)))}
+function add(text,role){let d=document.createElement("div");d.className="msg "+role;d.textContent=text;feed.appendChild(d);feed.scrollTop=feed.scrollHeight;return d}
+function render(){feed.innerHTML="";if(!history.length){let d=document.createElement("div");d.className="hint";d.textContent="Привет! Я KendrrAi. Напишите сообщение.";feed.appendChild(d);return}history.forEach(m=>add(m.content,m.role==="user"?"user":"ai"))}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function systemPrompt(){return "Ты KendrrAi — полезный русскоязычный ИИ-помощник. Отвечай ясно, без технического мусора. Для задач по физике используй Дано, Найти, Решение, Ответ. Для математики показывай решение по шагам. Для других вопросов выбирай подходящий формат. "+(LEN[state.len]||LEN.mid)}
+function extract(j){if(typeof j==="string")return j.trim();return (j?.choices?.[0]?.message?.content??j?.choices?.[0]?.text??j?.answer??j?.response??j?.content??"").toString().trim()}
+async function request(url,body,headers={},timeout=25000){let c=new AbortController(),t=setTimeout(()=>c.abort(),timeout);try{let r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body),signal:c.signal});let txt=await r.text();if(!r.ok)throw Error("HTTP "+r.status+" "+txt.slice(0,100));let j;try{j=JSON.parse(txt)}catch{j=txt}let a=extract(j);if(!a)throw Error("Пустой ответ от сервера: "+txt.slice(0,160));return a}finally{clearTimeout(t)}}
+async function ask(){
+ const msgs=[{role:"system",content:systemPrompt()},...history.slice(-12)];
+ const errors=[];
+ // LLM7: пробуем без фиктивного Bearer-токена; публичный доступ зависит от политики сервиса.
+ try{return await request("https://api.llm7.io/v1/chat/completions",{model:"gpt-oss:20b",messages:msgs,max_tokens:1200},{Authorization:"Bearer unused"},20000)}catch(e){errors.push("LLM7: "+e.message)}
+ // Старый бесплатный Pollinations Classic GET endpoint не требует ключа, но имеет лимиты.
+ try{
+  const last=history[history.length-1]?.content||"";
+  const prompt=systemPrompt()+"\n\nВопрос: "+last;
+  let c=new AbortController(),t=setTimeout(()=>c.abort(),30000);
+  try{let r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt),{signal:c.signal});let s=(await r.text()).trim();if(!r.ok)throw Error("HTTP "+r.status);if(!s)throw Error("Пустой ответ");return s}finally{clearTimeout(t)}
+ }catch(e){errors.push("Pollinations Classic: "+e.message)}
+ throw Error(errors.join(" | "));
+}
+async function send(e){if(e)e.preventDefault();let text=input.value.trim();if(!text||busy)return;busy=true;sendBtn.disabled=true;$("#new").disabled=true;
+ if(!history.length)feed.innerHTML="";
+ history.push({role:"user",content:text});store("kendrr_history",history);add(text,"user");input.value="";
+ let bubble=add("Подключаю ИИ…","wait");
+ try{let answer=await ask();bubble.className="msg ai";bubble.textContent=answer;history.push({role:"assistant",content:answer});store("kendrr_history",history);speak(answer)}
+ catch(err){bubble.className="msg err";bubble.textContent="Не удалось получить ответ. Бесплатные серверы могут быть временно недоступны или блокировать запросы. Подробности: "+String(err.message||err).slice(0,220);history.pop();store("kendrr_history",history)}
+ finally{busy=false;sendBtn.disabled=false;$("#new").disabled=false;feed.scrollTop=feed.scrollHeight}}
+function speak(t){if(state.tts!=="1"||!window.speechSynthesis)return;speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(t);u.lang="ru-RU";speechSynthesis.speak(u)}
+$("#chatform").addEventListener("submit",send);
+$("#new").onclick=()=>{if(busy)return;history=[];store("kendrr_history",history);render()};
+$("#gear").onclick=()=>$("#settings").classList.add("open");
+$("#close").onclick=()=>$("#settings").classList.remove("open");
+$("#save").onclick=()=>{$("#settings").classList.remove("open");store("kendrr_state",state)};
+$("#clear").onclick=()=>{history=[];store("kendrr_history",history);render();$("#settings").classList.remove("open")};
+document.querySelectorAll(".seg").forEach(seg=>seg.addEventListener("click",e=>{let b=e.target.closest("button");if(!b)return;state[seg.dataset.key]=b.dataset.v;apply();store("kendrr_state",state)}));
+apply();render();
+</script>
+</body></html>
