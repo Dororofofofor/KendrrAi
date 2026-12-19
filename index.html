@@ -38,6 +38,7 @@ footer{flex:none;border-top:1px solid var(--line);padding:8px 10px max(8px,env(s
 .seg{display:flex;gap:5px}
 .seg button{flex:1;background:#09090c;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 2px;font-size:13px}
 .seg button.on{background:#344a79;border-color:#648cff}
+.inp{width:100%;border:1px solid var(--line);border-radius:12px;background:#09090c;color:var(--text);padding:10px 12px;font:inherit;font-size:14px;outline:none}
 .note{font-size:12px;color:var(--muted);margin-top:7px;line-height:1.35}
 @media(max-width:320px){
  header{padding:5px 7px;gap:4px}.logo{font-size:16px}
@@ -62,7 +63,9 @@ footer{flex:none;border-top:1px solid var(--line);padding:8px 10px max(8px,env(s
 <div class="group"><label>Длина ответа</label><div class="seg" data-key="len"><button data-v="short">Кратко</button><button data-v="mid">Средне</button><button data-v="long">Длинно</button></div></div>
 <div class="group"><label>Размер текста</label><div class="seg" data-key="fs"><button data-v="14">A−</button><button data-v="16">A</button><button data-v="19">A+</button></div></div>
 <div class="group"><label>Озвучка ответа</label><div class="seg" data-key="tts"><button data-v="0">Выкл</button><button data-v="1">Вкл</button></div></div>
-<div class="note">Используются публичные бесплатные серверы. Они могут временно ограничивать запросы.</div>
+<div class="group"><label for="apiKey">Свой API-ключ (опционально)</label><input id="apiKey" class="inp" type="password" placeholder="sk-... (если бесплатные лимиты кончились)"></div>
+<div class="group"><label for="baseUrl">Свой OpenAI-совместимый URL (опционально)</label><input id="baseUrl" class="inp" type="url" placeholder="https://.../v1/chat/completions"></div>
+<div class="note">Публичные бесплатные серверы часто отдают 429/400. Свой ключ или прокси повышает стабильность.</div>
 <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="clear" style="flex:1">Очистить чат</button><button class="btn" id="save" style="flex:1">Готово</button></div>
 </section></div>
 <script>
@@ -71,44 +74,108 @@ const $=s=>document.querySelector(s),feed=$("#feed"),input=$("#input"),sendBtn=$
 const LEN={short:"Отвечай кратко: 1–2 предложения.",mid:"Отвечай понятно и по делу: 3–5 предложений.",long:"Отвечай подробно и структурированно."};
 function load(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}
 function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
-let state=load("kendrr_state",{len:"mid",fs:"16",tts:"0"}),history=load("kendrr_history",[]),busy=false;
+let state=load("kendrr_state",{len:"mid",fs:"16",tts:"0",apiKey:"",baseUrl:""}),history=load("kendrr_history",[]),busy=false;
 if(!Array.isArray(history))history=[];
-function apply(){document.documentElement.style.setProperty("--fs",(state.fs||"16")+"px");document.querySelectorAll(".seg").forEach(s=>s.querySelectorAll("button").forEach(b=>b.classList.toggle("on",String(state[s.dataset.key])===b.dataset.v)))}
+function apply(){
+ document.documentElement.style.setProperty("--fs",(state.fs||"16")+"px");
+ document.querySelectorAll(".seg").forEach(s=>s.querySelectorAll("button").forEach(b=>b.classList.toggle("on",String(state[s.dataset.key])===b.dataset.v)));
+ $("#apiKey").value=state.apiKey||"";
+ $("#baseUrl").value=state.baseUrl||"";
+}
 function add(text,role){let d=document.createElement("div");d.className="msg "+role;d.textContent=text;feed.appendChild(d);feed.scrollTop=feed.scrollHeight;return d}
 function render(){feed.innerHTML="";if(!history.length){let d=document.createElement("div");d.className="hint";d.textContent="Привет! Я KendrrAi. Напишите сообщение.";feed.appendChild(d);return}history.forEach(m=>add(m.content,m.role==="user"?"user":"ai"))}
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function systemPrompt(){return "Ты KendrrAi — полезный русскоязычный ИИ-помощник. Отвечай ясно, без технического мусора. Для задач по физике используй Дано, Найти, Решение, Ответ. Для математики показывай решение по шагам. Для других вопросов выбирай подходящий формат. "+(LEN[state.len]||LEN.mid)}
 function extract(j){if(typeof j==="string")return j.trim();return (j?.choices?.[0]?.message?.content??j?.choices?.[0]?.text??j?.answer??j?.response??j?.content??"").toString().trim()}
-async function request(url,body,headers={},timeout=25000){let c=new AbortController(),t=setTimeout(()=>c.abort(),timeout);try{let r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body),signal:c.signal});let txt=await r.text();if(!r.ok)throw Error("HTTP "+r.status+" "+txt.slice(0,100));let j;try{j=JSON.parse(txt)}catch{j=txt}let a=extract(j);if(!a)throw Error("Пустой ответ");return a}finally{clearTimeout(t)}}
-async function ask(){
- const msgs=[{role:"system",content:systemPrompt()},...history.slice(-12)];
- const errors=[];
- // LLM7: пробуем без фиктивного Bearer-токена; публичный доступ зависит от политики сервиса.
- try{return await request("https://api.llm7.io/v1/chat/completions",{model:"default",messages:msgs})}catch(e){errors.push("LLM7: "+e.message)}
- // Старый бесплатный Pollinations Classic GET endpoint не требует ключа, но имеет лимиты.
+async function requestJSON(url,body,headers={},timeout=22000){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),timeout);
  try{
-  const last=history[history.length-1]?.content||"";
-  const prompt=systemPrompt()+"\n\nВопрос: "+last;
-  let c=new AbortController(),t=setTimeout(()=>c.abort(),30000);
-  try{let r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt),{signal:c.signal});let s=(await r.text()).trim();if(!r.ok)throw Error("HTTP "+r.status);if(!s)throw Error("Пустой ответ");return s}finally{clearTimeout(t)}
- }catch(e){errors.push("Pollinations Classic: "+e.message)}
- throw Error(errors.join(" | "));
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body),signal:c.signal});
+  const txt=await r.text();
+  if(!r.ok)throw Object.assign(new Error("HTTP "+r.status+" "+txt.slice(0,140)),{status:r.status});
+  let j;try{j=JSON.parse(txt)}catch{j=txt}
+  const a=extract(j);
+  if(!a)throw new Error("Пустой ответ");
+  return a;
+ }finally{clearTimeout(t)}
 }
-async function send(e){if(e)e.preventDefault();let text=input.value.trim();if(!text||busy)return;busy=true;sendBtn.disabled=true;$("#new").disabled=true;
+async function ask(){
+ const msgs=[{role:"system",content:systemPrompt()},...history.slice(-8)];
+ const errors=[];
+ const customUrl=(state.baseUrl||"").trim();
+ const customKey=(state.apiKey||"").trim();
+
+ if(customUrl){
+  try{
+   const hdrs=customKey?{Authorization:"Bearer "+customKey}:{};
+   return await requestJSON(customUrl,{model:"gpt-4o-mini",messages:msgs,max_tokens:1200},hdrs,25000);
+  }catch(e){errors.push("Custom: "+e.message)}
+ }
+
+ // LLM7: без фиктивного Bearer-токена
+ try{
+  const hdrs=customKey?{Authorization:"Bearer "+customKey}:{};
+  return await requestJSON("https://api.llm7.io/v1/chat/completions",{model:"gpt-oss:20b",messages:msgs,max_tokens:1200},hdrs,18000);
+ }catch(e){
+  errors.push("LLM7: "+e.message);
+  if(e.status===429)errors.push("(лимит 429)");
+ }
+
+ // Pollinations POST (надёжнее GET и не режет длинный prompt по 400)
+ try{
+  return await requestJSON("https://text.pollinations.ai/",{messages:msgs,model:"openai",private:true},{},25000);
+ }catch(e){errors.push("Pollinations POST: "+e.message)}
+
+ // Короткий GET-фолбэк только для последнего сообщения
+ try{
+  const last=(history[history.length-1]?.content||"").slice(0,500);
+  const prompt=systemPrompt()+"\n\n"+last;
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+  try{
+   const r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt),{signal:c.signal});
+   const s=(await r.text()).trim();
+   if(!r.ok)throw new Error("HTTP "+r.status);
+   if(!s)throw new Error("Пустой ответ");
+   return s;
+  }finally{clearTimeout(t)}
+ }catch(e){errors.push("Pollinations GET: "+e.message)}
+
+ throw new Error(errors.join(" | "));
+}
+async function send(e){
+ if(e)e.preventDefault();
+ const text=input.value.trim();
+ if(!text||busy)return;
+ busy=true;sendBtn.disabled=true;$("#new").disabled=true;
  if(!history.length)feed.innerHTML="";
  history.push({role:"user",content:text});store("kendrr_history",history);add(text,"user");input.value="";
- let bubble=add("Думаю…","wait");
- try{let answer=await ask();bubble.className="msg ai";bubble.textContent=answer;history.push({role:"assistant",content:answer});store("kendrr_history",history);speak(answer)}
- catch(err){bubble.className="msg err";bubble.textContent="Не удалось получить ответ. Бесплатные серверы могут быть временно недоступны или блокировать запросы. Подробности: "+String(err.message||err).slice(0,220);history.pop();store("kendrr_history",history)}
- finally{busy=false;sendBtn.disabled=false;$("#new").disabled=false;feed.scrollTop=feed.scrollHeight}}
-function speak(t){if(state.tts!=="1"||!window.speechSynthesis)return;speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(t);u.lang="ru-RU";speechSynthesis.speak(u)}
+ const bubble=add("Подключаю ИИ…","wait");
+ try{
+  const answer=await ask();
+  bubble.className="msg ai";bubble.textContent=answer;
+  history.push({role:"assistant",content:answer});store("kendrr_history",history);
+  speak(answer);
+ }catch(err){
+  bubble.className="msg err";
+  bubble.textContent="Не удалось получить ответ. Подробности: "+String(err.message||err).slice(0,260);
+  history.pop();store("kendrr_history",history);
+ }finally{
+  busy=false;sendBtn.disabled=false;$("#new").disabled=false;
+  feed.scrollTop=feed.scrollHeight;
+ }
+}
+function speak(t){if(state.tts!=="1"||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="ru-RU";speechSynthesis.speak(u)}
 $("#chatform").addEventListener("submit",send);
 $("#new").onclick=()=>{if(busy)return;history=[];store("kendrr_history",history);render()};
 $("#gear").onclick=()=>$("#settings").classList.add("open");
 $("#close").onclick=()=>$("#settings").classList.remove("open");
-$("#save").onclick=()=>{$("#settings").classList.remove("open");store("kendrr_state",state)};
+$("#save").onclick=()=>{
+ state.apiKey=$("#apiKey").value.trim();
+ state.baseUrl=$("#baseUrl").value.trim();
+ store("kendrr_state",state);
+ $("#settings").classList.remove("open");
+};
 $("#clear").onclick=()=>{history=[];store("kendrr_history",history);render();$("#settings").classList.remove("open")};
-document.querySelectorAll(".seg").forEach(seg=>seg.addEventListener("click",e=>{let b=e.target.closest("button");if(!b)return;state[seg.dataset.key]=b.dataset.v;apply();store("kendrr_state",state)}));
+document.querySelectorAll(".seg").forEach(seg=>seg.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state[seg.dataset.key]=b.dataset.v;apply();store("kendrr_state",state)}));
 apply();render();
 </script>
 </body></html>
